@@ -1,6 +1,16 @@
-# Kasica Prasica
+<p align="center">
+    <img src="public/favicon.svg" alt="Kasica Prasica logo" width="120" height="120">
+</p>
 
-A shared household budget. Everyone in the household sees the same accounts, transactions, and monthly plan, and can enter spending as it happens.
+<h1 align="center">Kasica Prasica</h1>
+
+<p align="center">
+    A shared household budget. Everyone in the household sees the same accounts, transactions, and monthly plan, and can enter spending as it happens.
+</p>
+
+<p align="center">
+    <em>"Kasica prasica" is Serbian for "piggy bank".</em>
+</p>
 
 ## Features
 
