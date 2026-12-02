@@ -5,6 +5,7 @@ namespace App\Mcp\Servers;
 use App\Mcp\Tools\CreateExpenseTool;
 use App\Mcp\Tools\CreateIncomeTool;
 use App\Mcp\Tools\GetOverviewTool;
+use App\Mcp\Tools\ListAccountsAndCategoriesTool;
 use Laravel\Mcp\Enums\CacheScope;
 use Laravel\Mcp\Server;
 use Laravel\Mcp\Server\Attributes\Cacheable;
@@ -16,7 +17,7 @@ use Laravel\Mcp\Server\Tool;
 #[Name('Kasica Prasica')]
 #[Version('1.0.0')]
 #[Cacheable(ttlMs: 0, scope: CacheScope::Private)]
-#[Instructions('Private household budget for the authenticated member. get_overview returns a text summary of that member\'s workspace month: income, spending, savings rate, current balance, the balance change over the month, and expense categories with their ids and budgets. create_expense and create_income record a transaction for today in that workspace. Each takes an amount, an account id, and a category id of the matching kind. The signed-in member is the person. Expense category ids are in the overview text.')]
+#[Instructions('Private household budget for the authenticated member. get_overview returns a text summary of that member\'s workspace month: income, spending, savings rate, current balance, the balance change over the month, and expense categories with their ids and budgets. create_expense and create_income record a transaction for today in that workspace. Each takes an amount, an account id, and a category id of the matching kind. The signed-in member is the person. Never ask the user for an id: call list_accounts_and_categories and match the names they use. If several names match, or none does, ask which one by name. If no account is mentioned, use the only account when there is just one, and otherwise ask which account.')]
 class KasicaServer extends Server
 {
     /**
@@ -26,6 +27,7 @@ class KasicaServer extends Server
      */
     protected array $tools = [
         GetOverviewTool::class,
+        ListAccountsAndCategoriesTool::class,
         CreateExpenseTool::class,
         CreateIncomeTool::class,
     ];

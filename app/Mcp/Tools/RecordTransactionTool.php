@@ -113,10 +113,10 @@ abstract class RecordTransactionTool extends Tool
                 ->pattern('^\d{1,13}(\.\d{1,2})?$')
                 ->required(),
             'account_id' => $schema->integer()
-                ->description('Id of an account in this workspace.')
+                ->description('Id of an active account, from list_accounts_and_categories.')
                 ->required(),
             'category_id' => $schema->integer()
-                ->description("Id of an {$kind} category in this workspace.")
+                ->description("Id of an active {$kind} category, from list_accounts_and_categories.")
                 ->required(),
         ];
     }

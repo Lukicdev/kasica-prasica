@@ -83,6 +83,7 @@ The demo household defaults to RSD as its base currency and enables EUR. Additio
 Kasica Prasica includes a built-in MCP server exposed at `/mcp` (authenticated via Laravel Passport OAuth). This allows AI assistants and agents to safely interact with your budget:
 
 - `get_overview`: Returns a text summary of a month: income, spending, category budget performance, savings rate, current balance, and balance change.
+- `list_accounts_and_categories`: Lists active accounts and categories with their IDs, so an assistant can match the names you use.
 - `create_expense`: Records an expense transaction for today with specified account and expense category.
 - `create_income`: Records an income transaction for today with specified account and income category.
 
