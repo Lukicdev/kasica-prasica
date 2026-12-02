@@ -1,15 +1,14 @@
 <?php
 
 use App\Actions\Transactions\CreateTransaction;
-use App\Catalogs\OverviewCatalog;
 use App\Enums\TransactionType;
 use App\Mcp\Servers\KasicaServer;
 use App\Mcp\Tools\GetOverviewTool;
 use App\Models\Account;
+use App\Models\BudgetMonth;
 use App\Models\Category;
 use App\Models\User;
 use App\Models\Workspace;
-use App\Support\CalendarMonth;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
@@ -84,7 +83,7 @@ test('get_overview requires an authenticated member', function () {
         ->assertHasErrors(['Authentication required.']);
 });
 
-test('get_overview returns the dashboard overview for the member workspace', function () {
+test('get_overview returns the month overview as text for the member workspace', function () {
     $this->travelTo('2026-10-20');
     $user = User::factory()->create();
     $account = Account::factory()->create(['name' => 'Wallet']);
@@ -99,7 +98,14 @@ test('get_overview returns the dashboard overview for the member workspace', fun
         'note' => 'Market',
     ]);
 
-    $page = app(OverviewCatalog::class)->page($user, CalendarMonth::fromValue('2026-10'));
+    $expected = [
+        'Overview for October 2026 (2026-10)',
+        'Spent: 12.50 RSD',
+        'Savings rate: none (no income)',
+        'Current balance: ',
+        'Balance change in the month: -12.50 RSD',
+        "- Groceries (id {$groceries->id}): 12.50 RSD spent, no budget",
+    ];
 
     KasicaServer::actingAs($user)->tools()
         ->assertRegistered(GetOverviewTool::class);
@@ -107,12 +113,12 @@ test('get_overview returns the dashboard overview for the member workspace', fun
     KasicaServer::actingAs($user)
         ->tool(GetOverviewTool::class, ['month' => '2026-10'])
         ->assertOk()
-        ->assertStructuredContent($page);
+        ->assertSee($expected);
 
     KasicaServer::actingAs($user)
         ->tool(GetOverviewTool::class)
         ->assertOk()
-        ->assertStructuredContent($page);
+        ->assertSee($expected);
 
     $other = Workspace::factory()->create(['name' => 'Other']);
     $outsider = User::factory()->create(['workspace_id' => $other->id]);
@@ -120,17 +126,52 @@ test('get_overview returns the dashboard overview for the member workspace', fun
     KasicaServer::actingAs($outsider)
         ->tool(GetOverviewTool::class, ['month' => '2026-10'])
         ->assertOk()
-        ->assertStructuredContent(fn ($content) => $content
-            ->where('totals.spent.base_amount', '0.00')
-            ->etc());
+        ->assertSee('Spent: 0.00 EUR')
+        ->assertDontSee('12.50');
 
     Passport::actingAs($user, ['mcp:use']);
 
-    postMcp('tools/call', [
+    $response = postMcp('tools/call', [
         'name' => 'get_overview',
         'arguments' => ['month' => '2026-10'],
     ])->assertOk()
-        ->assertJsonPath('result.structuredContent.totals.spent.base_amount', '12.50');
+        ->assertJsonPath('result.content.0.type', 'text')
+        ->assertJsonMissingPath('result.structuredContent');
+
+    expect($response->json('result.content.0.text'))->toContain('Spent: 12.50 RSD');
+});
+
+test('get_overview shows budgets and the savings rate', function () {
+    $this->travelTo('2026-10-20');
+    $user = User::factory()->create();
+    $account = Account::factory()->create();
+    $groceries = Category::query()->where('name', 'Groceries')->firstOrFail();
+    $salary = Category::factory()->income()->create();
+
+    BudgetMonth::query()->create([
+        'workspace_id' => $user->workspace_id,
+        'month' => '2026-10',
+    ])->lines()->create(['category_id' => $groceries->id, 'amount' => '50.00']);
+
+    foreach ([[TransactionType::Income, '100.00', $salary], [TransactionType::Expense, '25.00', $groceries]] as [$type, $amount, $category]) {
+        app(CreateTransaction::class)->handle($account, $user, [
+            'type' => $type,
+            'amount' => $amount,
+            'currency' => 'RSD',
+            'booked_on' => '2026-10-20',
+            'category' => $category,
+        ]);
+    }
+
+    KasicaServer::actingAs($user)
+        ->tool(GetOverviewTool::class)
+        ->assertOk()
+        ->assertSee([
+            'Income: 100.00 RSD',
+            'Savings rate: 75%',
+            'Projected spending by month end: 38.75 RSD',
+            "- Groceries (id {$groceries->id}): 25.00 RSD spent of 50.00 RSD (50%), Under budget",
+        ]);
 });
 
 test('get_overview rejects a month that is not YYYY-MM', function () {
