@@ -22,6 +22,7 @@ import { index as insights } from '@/routes/insights';
 import { create as createTransaction } from '@/routes/transactions';
 import type { MoneyFigure } from '@/types/account';
 import type {
+    OverviewBudget,
     OverviewExpenseRow,
     OverviewFigure,
     OverviewFlow,
@@ -38,6 +39,7 @@ export default function Overview({
     month,
     expenses,
     totals,
+    budget,
     summary,
     flow,
     balance,
@@ -45,6 +47,7 @@ export default function Overview({
     month: OverviewMonth;
     expenses: { rows: OverviewExpenseRow[] };
     totals: OverviewTotals;
+    budget: OverviewBudget;
     summary: OverviewSummary;
     flow: OverviewFlow;
     balance: MoneyFigure;
@@ -94,6 +97,8 @@ export default function Overview({
                     summary={summary}
                     balance={balance}
                 />
+
+                <BudgetSummary month={month} budget={budget} />
 
                 <MonthPicture month={month} rows={expenses.rows} flow={flow} />
             </div>
@@ -232,6 +237,106 @@ function MonthSummary({
                     previousHref={monthHref(month.previous)}
                     nextHref={monthHref(month.next)}
                     hrefFor={monthHref}
+                />
+            </div>
+        </section>
+    );
+}
+
+function BudgetSummary({
+    month,
+    budget,
+}: {
+    month: OverviewMonth;
+    budget: OverviewBudget;
+}) {
+    const over = budget.left.negative;
+    const tone =
+        budget.percent === null
+            ? 'under'
+            : over
+              ? 'over'
+              : budget.percent >= 80
+                ? 'near'
+                : 'under';
+    const width =
+        budget.percent === null
+            ? budget.spent.base_amount === '0.00'
+                ? 0
+                : 100
+            : Math.min(100, Math.max(0, budget.percent));
+
+    return (
+        <section
+            aria-label="Budget"
+            data-test="overview-budget"
+            className="flex flex-col gap-4 rounded-xl border border-sidebar-border/70 bg-card p-4 sm:p-5 dark:border-sidebar-border"
+        >
+            <div className="flex items-center justify-between gap-3">
+                <h2 className="font-medium">Budget for {month.label}</h2>
+                {budget.percent === null ? null : (
+                    <Badge
+                        variant={barBadge[tone]}
+                        data-test="overview-budget-percent"
+                    >
+                        {budget.percent}% used
+                    </Badge>
+                )}
+            </div>
+            <dl className="grid gap-4 sm:grid-cols-3">
+                <div
+                    className="flex flex-col gap-1"
+                    data-test="overview-budget-total"
+                >
+                    <dt className="text-sm text-muted-foreground">
+                        Total budget
+                    </dt>
+                    <dd className="text-base font-medium tabular-nums">
+                        <MoneyAmount
+                            formatted={budget.total.formatted}
+                            originalFormatted={budget.total.original_formatted}
+                        />
+                    </dd>
+                </div>
+                <div
+                    className="flex flex-col gap-1"
+                    data-test="overview-budget-spent"
+                >
+                    <dt className="text-sm text-muted-foreground">Spent</dt>
+                    <dd className="text-base font-medium tabular-nums">
+                        <MoneyAmount
+                            formatted={budget.spent.formatted}
+                            originalFormatted={budget.spent.original_formatted}
+                            direction={flowDirection(budget.spent, 'expense')}
+                        />
+                    </dd>
+                </div>
+                <div
+                    className="flex flex-col gap-1"
+                    data-test="overview-budget-left"
+                >
+                    <dt className="text-sm text-muted-foreground">
+                        {over ? 'Over budget' : 'Left'}
+                    </dt>
+                    <dd
+                        className={cn(
+                            'text-base font-medium tabular-nums',
+                            over ? 'text-destructive' : 'text-success',
+                            budget.left.base_amount === '0.00' &&
+                                'text-foreground',
+                        )}
+                    >
+                        <MoneyAmount
+                            formatted={budget.left.formatted}
+                            originalFormatted={budget.left.original_formatted}
+                        />
+                    </dd>
+                </div>
+            </dl>
+            <div className="h-2 overflow-hidden rounded-full bg-background">
+                <div
+                    className={cn('h-full rounded-full', barFill[tone])}
+                    style={{ width: `${width}%` }}
                 />
             </div>
         </section>

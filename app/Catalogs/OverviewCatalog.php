@@ -40,6 +40,7 @@ class OverviewCatalog
      *     month: array{value: string, label: string, previous: string, next: string, entry_date: string},
      *     expenses: array{rows: list<array<string, mixed>>},
      *     totals: array{income: array<string, mixed>, spent: array<string, mixed>},
+     *     budget: array{total: array<string, mixed>, spent: array<string, mixed>, left: array<string, mixed>, percent: int|null},
      *     summary: array{savings_rate: int|null, pace: array<string, mixed>|null},
      *     flow: array{
      *         from: string|null,
@@ -119,6 +120,7 @@ class OverviewCatalog
                 'income' => $this->figure($incomeBase, $display, $workspace),
                 'spent' => $this->figure($spentBase, $display, $workspace),
             ],
+            'budget' => $this->budgetTotals($lines, $spentBase, $display, $workspace),
             'summary' => $this->summary($incomeBase, $spentBase, $month, $display, $workspace),
             'flow' => $this->flow($user, $month, $display),
             'balance' => $this->balance($user, $display),
@@ -281,6 +283,32 @@ class OverviewCatalog
         }
 
         return $total->toString(MoneyConverter::SCALE);
+    }
+
+    /**
+     * The month's plan against what was actually spent. Total is every
+     * budget line of the month; spent is every expense, uncategorised
+     * included; left is what remains, negative once the plan is overrun.
+     *
+     * @param  Collection<int, CategoryBudget>  $lines
+     * @return array{total: array<string, mixed>, spent: array<string, mixed>, left: array<string, mixed>, percent: int|null}
+     */
+    private function budgetTotals(Collection $lines, string $spentBase, string $display, Workspace $workspace): array
+    {
+        $total = Decimal::of('0');
+
+        foreach ($lines as $line) {
+            $total = $total->add(Decimal::of((string) $line->amount));
+        }
+
+        $totalBase = $total->toString(MoneyConverter::SCALE);
+
+        return [
+            'total' => $this->figure($totalBase, $display, $workspace),
+            'spent' => $this->figure($spentBase, $display, $workspace),
+            'left' => $this->figure($total->subtract(Decimal::of($spentBase))->toString(MoneyConverter::SCALE), $display, $workspace),
+            'percent' => $this->budgetPercent($spentBase, $totalBase),
+        ];
     }
 
     /**

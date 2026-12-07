@@ -35,6 +35,13 @@ export type OverviewTotals = {
     spent: OverviewFigure;
 };
 
+export type OverviewBudget = {
+    total: OverviewFigure;
+    spent: OverviewFigure;
+    left: OverviewFigure;
+    percent: number | null;
+};
+
 export type OverviewSummary = {
     savings_rate: number | null;
     pace: OverviewFigure | null;
