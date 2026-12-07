@@ -159,8 +159,8 @@ export default function Insights({
                     <CardHeader>
                         <CardTitle>Net worth</CardTitle>
                         <CardDescription>
-                            Accounts and assets for the last 12 months, through{' '}
-                            {net_worth.through.label}.
+                            Accounts and assets minus loans for the last 12
+                            months, through {net_worth.through.label}.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="flex flex-col gap-4">
@@ -341,6 +341,7 @@ type NetWorthChartRow = {
     netWorth: number;
     netWorthFormatted: string;
     netWorthOriginalFormatted: string | null;
+    debtFormatted: string | null;
 };
 
 function netWorthChartData(
@@ -352,6 +353,8 @@ function netWorthChartData(
         netWorth: chartAmount(month.net_worth.amount),
         netWorthFormatted: month.net_worth.formatted,
         netWorthOriginalFormatted: month.net_worth.original_formatted,
+        debtFormatted:
+            Number(month.debt.amount) === 0 ? null : month.debt.formatted,
     }));
 }
 
@@ -394,12 +397,22 @@ function NetWorthTooltipContent({
             payload={payload}
             label={typeof label === 'string' ? label : props.label}
             formatter={(value, _name, item) => (
-                <MoneyTooltipRow
-                    label={netWorthChartConfig.netWorth.label}
-                    formatted={item.payload?.netWorthFormatted}
-                    original={item.payload?.netWorthOriginalFormatted}
-                    fallback={value}
-                />
+                <span className="flex flex-1 flex-col gap-1">
+                    <MoneyTooltipRow
+                        label={netWorthChartConfig.netWorth.label}
+                        formatted={item.payload?.netWorthFormatted}
+                        original={item.payload?.netWorthOriginalFormatted}
+                        fallback={value}
+                    />
+                    {typeof item.payload?.debtFormatted === 'string' ? (
+                        <MoneyTooltipRow
+                            label="Loans owed"
+                            formatted={item.payload.debtFormatted}
+                            original={null}
+                            fallback={item.payload.debtFormatted}
+                        />
+                    ) : null}
+                </span>
             )}
         />
     );

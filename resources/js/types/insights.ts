@@ -40,6 +40,7 @@ export type InsightsNetWorthMonth = {
     label: string;
     short_label: string;
     net_worth: OverviewFigure;
+    debt: OverviewFigure;
 };
 
 export type InsightsNetWorth = {

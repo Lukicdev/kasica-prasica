@@ -2,6 +2,7 @@ import { Link, router } from '@inertiajs/react';
 import {
     ChartColumn,
     Gem,
+    Landmark,
     LayoutGrid,
     PiggyBank,
     Receipt,
@@ -28,6 +29,7 @@ import { index as assets } from '@/routes/assets';
 import { index as budget } from '@/routes/budgets';
 import { index as categories } from '@/routes/categories';
 import { index as insights } from '@/routes/insights';
+import { index as loans } from '@/routes/loans';
 import { index as transactions } from '@/routes/transactions';
 import type { NavItem } from '@/types';
 
@@ -61,6 +63,11 @@ const mainNavItems: NavItem[] = [
         title: 'Assets',
         href: assets(),
         icon: Gem,
+    },
+    {
+        title: 'Loans',
+        href: loans(),
+        icon: Landmark,
     },
     {
         title: 'Categories',

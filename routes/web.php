@@ -5,6 +5,8 @@ use App\Http\Controllers\AssetController;
 use App\Http\Controllers\BudgetController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\InsightsController;
+use App\Http\Controllers\LoanController;
+use App\Http\Controllers\LoanEventController;
 use App\Http\Controllers\OverviewController;
 use App\Http\Controllers\ReconciliationController;
 use App\Http\Controllers\RecurrenceController;
@@ -20,6 +22,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::resource('assets', AssetController::class);
     Route::patch('assets/{asset}/archive', [AssetController::class, 'archive'])->name('assets.archive');
     Route::patch('assets/{asset}/restore', [AssetController::class, 'restore'])->name('assets.restore');
+    Route::resource('loans', LoanController::class);
+    Route::post('loans/{loan}/events', [LoanEventController::class, 'store'])->name('loans.events.store');
+    Route::delete('loans/{loan}/events/{event}', [LoanEventController::class, 'destroy'])->name('loans.events.destroy');
     Route::get('accounts/{account}/reconcile', [ReconciliationController::class, 'create'])->name('accounts.reconcile');
     Route::post('accounts/{account}/reconcile', [ReconciliationController::class, 'store'])->name('accounts.reconcile.store');
     Route::patch('accounts/{account}/archive', [AccountController::class, 'archive'])->name('accounts.archive');

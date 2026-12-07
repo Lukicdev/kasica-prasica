@@ -6,6 +6,8 @@ use App\Models\Asset;
 use App\Models\BudgetMonth;
 use App\Models\Category;
 use App\Models\CategoryBudget;
+use App\Models\Loan;
+use App\Models\LoanEvent;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\Workspace;
@@ -292,6 +294,46 @@ test('net worth is accounts plus assets at each month', function () {
                     && is_array($october)
                     && $october['net_worth']['formatted'] === '62.94 EUR'
                     && $october['net_worth']['original_formatted'] === '7,395.00 RSD';
+            }));
+});
+
+test('net worth subtracts what is owed on loans', function () {
+    $this->travelTo('2026-10-20');
+    $user = User::factory()->create();
+    Account::factory()->create([
+        'opening_balance' => '200000.00',
+        'opening_balance_on' => '2026-01-01',
+    ]);
+    $loan = Loan::factory()->create([
+        'principal' => '120000.00',
+        'annual_rate' => '0',
+        'term_months' => 12,
+        'started_on' => '2026-03-15',
+    ]);
+    LoanEvent::factory()->create([
+        'loan_id' => $loan->id,
+        'occurred_on' => '2026-08-01',
+        'amount' => '20000.00',
+    ]);
+    Loan::factory()->create([
+        'workspace_id' => Workspace::factory()->create()->id,
+        'principal' => '999999.00',
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('insights.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('net_worth.previous.balance.base_amount', '160000.00')
+            ->where('net_worth.months', function ($months): bool {
+                $rows = collect($months)->keyBy('value');
+
+                return $rows['2026-02']['net_worth']['base_amount'] === '200000.00'
+                    && $rows['2026-02']['debt']['base_amount'] === '0.00'
+                    && $rows['2026-03']['net_worth']['base_amount'] === '80000.00'
+                    && $rows['2026-04']['debt']['base_amount'] === '110000.00'
+                    && $rows['2026-08']['debt']['base_amount'] === '50000.00'
+                    && $rows['2026-10']['net_worth']['base_amount'] === '170000.00';
             }));
 });
 

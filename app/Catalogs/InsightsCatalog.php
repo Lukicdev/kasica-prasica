@@ -9,11 +9,14 @@ use App\Models\Asset;
 use App\Models\BudgetMonth;
 use App\Models\Category;
 use App\Models\CategoryBudget;
+use App\Models\Loan;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Money\AccountBalance;
 use App\Money\Decimal;
+use App\Money\LoanProjection;
+use App\Money\LoanSchedule;
 use App\Money\MoneyConverter;
 use App\Support\CalendarMonth;
 use Carbon\CarbonImmutable;
@@ -23,8 +26,8 @@ use Illuminate\Support\Collection;
  * Income against spending, and net worth, for the last twelve months.
  *
  * Income and spending are the sums of those transactions in the base currency.
- * Net worth is account balances plus asset values on each date. Debt is not
- * subtracted yet.
+ * Net worth is account balances plus asset values, minus what is still owed
+ * on loans, on each date. Loan balances come from each loan's schedule.
  *
  * Averages cover the twelve completed months before the current one, so a
  * half-finished month does not pull them down.
@@ -36,6 +39,7 @@ class InsightsCatalog
     public function __construct(
         private MoneyConverter $converter,
         private AccountBalance $balances,
+        private LoanSchedule $schedule,
     ) {}
 
     /**
@@ -250,20 +254,31 @@ class InsightsCatalog
 
         $balances = $this->balances->forAccountsThrough($accounts, $snapshotDates);
         $assetBases = $this->assetBases($assets, $workspace);
+        $loans = $this->loanProjections($workspace);
         $rows = [];
 
         foreach ($months as $index => $month) {
+            $date = $dates[$month->value()];
+            $debt = $this->debtBase($loans, $date, $workspace);
+
             $rows[] = $this->monthRow($month, $index, [
                 'net_worth' => $this->figure(
-                    $this->worthBase($accounts, $assetBases, $balances, $dates[$month->value()], $workspace),
+                    Decimal::of($this->worthBase($accounts, $assetBases, $balances, $date, $workspace))
+                        ->subtract(Decimal::of($debt))
+                        ->toString(MoneyConverter::SCALE),
                     $display,
                     $workspace,
                 ),
+                'debt' => $this->figure($debt, $display, $workspace),
             ]);
         }
 
-        $currentBase = $this->worthBase($accounts, $assetBases, $balances, $dates[$through->value()], $workspace);
-        $previousBase = $this->worthBase($accounts, $assetBases, $balances, $comparison['date'], $workspace);
+        $currentBase = Decimal::of($this->worthBase($accounts, $assetBases, $balances, $dates[$through->value()], $workspace))
+            ->subtract(Decimal::of($this->debtBase($loans, $dates[$through->value()], $workspace)))
+            ->toString(MoneyConverter::SCALE);
+        $previousBase = Decimal::of($this->worthBase($accounts, $assetBases, $balances, $comparison['date'], $workspace))
+            ->subtract(Decimal::of($this->debtBase($loans, $comparison['date'], $workspace)))
+            ->toString(MoneyConverter::SCALE);
 
         return [
             'through' => $this->month($through),
@@ -317,6 +332,47 @@ class InsightsCatalog
             }
 
             $total = $total->add(Decimal::of($asset['base']));
+        }
+
+        return $total->toString(MoneyConverter::SCALE);
+    }
+
+    /**
+     * @return list<array{currency: string, projection: LoanProjection}>
+     */
+    private function loanProjections(Workspace $workspace): array
+    {
+        $loans = Loan::query()
+            ->whereBelongsTo($workspace)
+            ->with('events')
+            ->get();
+        $projections = [];
+
+        foreach ($loans as $loan) {
+            $projections[] = [
+                'currency' => $loan->currency,
+                'projection' => $this->schedule->for($loan),
+            ];
+        }
+
+        return $projections;
+    }
+
+    /**
+     * What is owed on all loans at the end of the date, in the base currency.
+     *
+     * @param  list<array{currency: string, projection: LoanProjection}>  $loans
+     */
+    private function debtBase(array $loans, string $date, Workspace $workspace): string
+    {
+        $total = Decimal::of('0');
+
+        foreach ($loans as $loan) {
+            $total = $total->add(Decimal::of($this->inBase(
+                $loan['projection']->balanceOn($date),
+                $loan['currency'],
+                $workspace,
+            )));
         }
 
         return $total->toString(MoneyConverter::SCALE);
