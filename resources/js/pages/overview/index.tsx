@@ -376,6 +376,12 @@ const barFill = {
     under: 'bg-success',
 } as const;
 
+const barText = {
+    over: 'text-destructive',
+    near: 'text-primary',
+    under: 'text-success',
+} as const;
+
 const barBadge = {
     over: 'destructive',
     near: 'default',
@@ -486,9 +492,23 @@ function SpendingBars({
                                                             .original_formatted
                                                     }
                                                 />
-                                                <span className="text-xs text-muted-foreground">
-                                                    of {row.budget.formatted}
-                                                </span>
+                                                {row.budget_percent ===
+                                                null ? null : (
+                                                    <span
+                                                        className={cn(
+                                                            'text-xs',
+                                                            row.status ===
+                                                                'over'
+                                                                ? 'text-destructive'
+                                                                : 'text-muted-foreground',
+                                                        )}
+                                                        data-test="category-left"
+                                                    >
+                                                        {row.status === 'over'
+                                                            ? `${row.difference.formatted} over`
+                                                            : `${row.left.formatted} left`}
+                                                    </span>
+                                                )}
                                             </span>
                                             {row.budget_percent === null ? (
                                                 <Badge variant="destructive">
@@ -505,14 +525,26 @@ function SpendingBars({
                                         </span>
                                     </span>
                                 </div>
-                                <div className="h-2 overflow-hidden rounded-full bg-background">
-                                    <div
+                                <div className="flex items-center gap-3">
+                                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-background">
+                                        <div
+                                            className={cn(
+                                                'h-full rounded-full',
+                                                barFill[tone],
+                                            )}
+                                            style={{
+                                                width: `${barWidth(row)}%`,
+                                            }}
+                                        />
+                                    </div>
+                                    <span
                                         className={cn(
-                                            'h-full rounded-full',
-                                            barFill[tone],
+                                            'shrink-0 text-xs font-medium tabular-nums',
+                                            barText[tone],
                                         )}
-                                        style={{ width: `${barWidth(row)}%` }}
-                                    />
+                                    >
+                                        of {row.budget.formatted}
+                                    </span>
                                 </div>
                             </li>
                         );

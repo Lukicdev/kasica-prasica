@@ -385,6 +385,7 @@ test('other months, refunds and archived categories stay in the right rows', fun
                     && $groceries['spent']['base_amount'] === '50.00'
                     && $groceries['budget']['base_amount'] === '80.00'
                     && $groceries['difference']['base_amount'] === '-30.00'
+                    && $groceries['left']['base_amount'] === '30.00'
                     && $groceries['status'] === 'under'
                     && $groceries['status_label'] === 'Under budget'
                     && $clinic['archived'] === true
@@ -402,6 +403,7 @@ test('other months, refunds and archived categories stay in the right rows', fun
                 return $groceries['spent']['base_amount'] === '999.00'
                     && $groceries['budget']['base_amount'] === '0.00'
                     && $groceries['difference']['base_amount'] === '999.00'
+                    && $groceries['left']['base_amount'] === '-999.00'
                     && $groceries['status'] === 'over'
                     && $groceries['status_label'] === 'Over budget';
             }));

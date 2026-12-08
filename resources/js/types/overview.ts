@@ -25,6 +25,7 @@ export type OverviewExpenseRow = {
     spent: OverviewFigure;
     budget: OverviewFigure;
     difference: OverviewFigure;
+    left: OverviewFigure;
     status: OverviewStanding;
     status_label: string;
     budget_percent: number | null;

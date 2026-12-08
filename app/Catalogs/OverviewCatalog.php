@@ -222,6 +222,7 @@ class OverviewCatalog
         Workspace $workspace,
     ): array {
         $differenceBase = Decimal::of($spent)->subtract(Decimal::of($budget))->toString(MoneyConverter::SCALE);
+        $leftBase = Decimal::of($budget)->subtract(Decimal::of($spent))->toString(MoneyConverter::SCALE);
         $standing = $this->standing($differenceBase);
 
         return [
@@ -234,6 +235,7 @@ class OverviewCatalog
             'spent' => $this->figure($spent, $display, $workspace),
             'budget' => $this->figure($budget, $display, $workspace),
             'difference' => $this->figure($differenceBase, $display, $workspace),
+            'left' => $this->figure($leftBase, $display, $workspace),
             'status' => $standing['status'],
             'status_label' => $standing['label'],
             'budget_percent' => $this->budgetPercent($spent, $budget),
