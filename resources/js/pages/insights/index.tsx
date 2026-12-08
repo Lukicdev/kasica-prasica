@@ -177,26 +177,15 @@ export default function Insights({
                                 <TrendChart points={trends.points} />
                             </CardContent>
                         </Card>
-                        <Card data-test="averages">
-                            <CardHeader>
-                                <CardTitle>Monthly averages</CardTitle>
-                                <CardDescription>
-                                    {averages.months === 1
-                                        ? `${averages.from.label}.`
-                                        : `${averages.months} months, ${averages.from.label} through ${averages.through.label}.`}
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent className="flex flex-col gap-4">
-                                <CategorySpendingBars
-                                    rows={averages.categories}
-                                    title="Spending per category"
-                                    description="Average spending per month against the average monthly budget."
-                                    label="Average monthly spending by category"
-                                    empty="No spending or budgets in this period."
-                                    data-test="average-categories"
-                                />
-                            </CardContent>
-                        </Card>
+                        <CategorySpendingBars
+                            rows={averages.categories}
+                            title="Spending per category"
+                            description="Average spending per month against the average monthly budget."
+                            label="Average monthly spending by category"
+                            empty="No spending or budgets in this period."
+                            className="gap-6 p-6"
+                            data-test="average-categories"
+                        />
                     </TabsContent>
                 </Tabs>
             </div>

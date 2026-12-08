@@ -62,6 +62,7 @@ export function CategorySpendingBars({
     label,
     empty,
     description,
+    className,
     'data-test': dataTest,
 }: {
     rows: OverviewExpenseRow[];
@@ -69,6 +70,7 @@ export function CategorySpendingBars({
     label: string;
     empty: string;
     description?: string;
+    className?: string;
     'data-test'?: string;
 }) {
     const [order, setOrder] = useState<SpendingOrder>('highest');
@@ -93,7 +95,10 @@ export function CategorySpendingBars({
 
     return (
         <section
-            className="flex flex-col gap-4 rounded-xl border border-sidebar-border/70 bg-card p-4 dark:border-sidebar-border"
+            className={cn(
+                'flex flex-col gap-4 rounded-xl border border-sidebar-border/70 bg-card p-4 dark:border-sidebar-border',
+                className,
+            )}
             data-test={dataTest}
         >
             <div className="flex items-center justify-between gap-3">
