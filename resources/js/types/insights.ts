@@ -1,4 +1,4 @@
-import type { OverviewFigure } from '@/types/overview';
+import type { OverviewExpenseRow, OverviewFigure } from '@/types/overview';
 
 export type InsightsMonth = {
     value: string;
@@ -15,23 +15,19 @@ export type InsightsTrendPoint = {
 
 export type InsightsTrends = {
     points: InsightsTrendPoint[];
+    summary: {
+        net: OverviewFigure;
+        income: OverviewFigure;
+        spent: OverviewFigure;
+        change: OverviewFigure;
+    };
 };
 
 export type InsightsAverages = {
     from: InsightsMonth;
     through: InsightsMonth;
     months: number;
-    income: OverviewFigure;
-    spent: OverviewFigure;
-    budgets: InsightsBudgetAverage[];
-};
-
-export type InsightsBudgetAverage = {
-    id: number;
-    name: string;
-    icon: string | null;
-    color: string | null;
-    spent: OverviewFigure;
+    categories: OverviewExpenseRow[];
 };
 
 export type InsightsNetWorthPoint = {
@@ -44,6 +40,13 @@ export type InsightsNetWorthPoint = {
 
 export type InsightsNetWorth = {
     points: InsightsNetWorthPoint[];
+    summary: {
+        net_worth: OverviewFigure;
+        change: OverviewFigure;
+        percent: number | null;
+        assets: OverviewFigure;
+        liabilities: OverviewFigure;
+    };
     previous: {
         month: string;
         day: number;

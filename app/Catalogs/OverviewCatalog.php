@@ -33,6 +33,7 @@ class OverviewCatalog
         private AccountCatalog $accounts,
         private AccountBalance $accountBalances,
         private MoneyConverter $converter,
+        private CategorySpending $categorySpending,
     ) {}
 
     /**
@@ -90,18 +91,13 @@ class OverviewCatalog
             ? $budgetMonth->lines->keyBy('category_id')
             : new Collection;
 
-        $expenseRows = $this->expenseRows(
-            $this->visible($categories, $spentByCategory, $lines),
+        $expenseRows = $this->categorySpending->rows(
+            $categories,
             $spentByCategory,
-            $lines,
+            $lines->map(fn (CategoryBudget $line): string => Decimal::of((string) $line->amount)->toString(MoneyConverter::SCALE))->all(),
             $display,
             $workspace,
         );
-
-        $uncategorisedSpent = $spentByCategory['none'] ?? null;
-        if ($uncategorisedSpent !== null) {
-            $expenseRows[] = $this->expenseRow(null, 'Uncategorised', null, null, null, false, $uncategorisedSpent, '0.00', $display, $workspace);
-        }
 
         return [
             'month' => [
@@ -128,34 +124,6 @@ class OverviewCatalog
     }
 
     /**
-     * @param  Collection<int, Category>  $categories
-     * @param  array<int|string, string>  $activity
-     * @param  Collection<int, CategoryBudget>  $lines
-     * @return Collection<int, Category>
-     */
-    private function visible(Collection $categories, array $activity, Collection $lines): Collection
-    {
-        return $categories
-            ->filter(function (Category $category) use ($activity, $lines): bool {
-                if ($category->archived_at === null) {
-                    return true;
-                }
-
-                if (array_key_exists($category->id, $activity)) {
-                    return true;
-                }
-
-                return $lines->has($category->id);
-            })
-            ->sortBy(fn (Category $category): array => [
-                $category->archived_at === null ? 0 : 1,
-                $category->position,
-                $category->id,
-            ])
-            ->values();
-    }
-
-    /**
      * @param  Collection<int, Transaction>  $transactions
      * @return array<int|string, string>
      */
@@ -176,101 +144,6 @@ class OverviewCatalog
         }
 
         return $result;
-    }
-
-    /**
-     * @param  Collection<int, Category>  $categories
-     * @param  array<int|string, string>  $spentByCategory
-     * @param  Collection<int, CategoryBudget>  $lines
-     * @return list<array<string, mixed>>
-     */
-    private function expenseRows(Collection $categories, array $spentByCategory, Collection $lines, string $display, Workspace $workspace): array
-    {
-        $rows = [];
-
-        foreach ($categories as $category) {
-            $rows[] = $this->expenseRow(
-                $category->id,
-                $category->name,
-                $category->description,
-                $category->icon,
-                $category->color,
-                $category->archived_at !== null,
-                $spentByCategory[$category->id] ?? '0.00',
-                $this->budgetAmount($lines, $category->id),
-                $display,
-                $workspace,
-            );
-        }
-
-        return $rows;
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function expenseRow(
-        ?int $id,
-        string $name,
-        ?string $description,
-        ?string $icon,
-        ?string $color,
-        bool $archived,
-        string $spent,
-        string $budget,
-        string $display,
-        Workspace $workspace,
-    ): array {
-        $differenceBase = Decimal::of($spent)->subtract(Decimal::of($budget))->toString(MoneyConverter::SCALE);
-        $leftBase = Decimal::of($budget)->subtract(Decimal::of($spent))->toString(MoneyConverter::SCALE);
-        $standing = $this->standing($differenceBase);
-
-        return [
-            'id' => $id,
-            'name' => $name,
-            'icon' => $icon,
-            'color' => $color,
-            'description' => $description,
-            'archived' => $archived,
-            'spent' => $this->figure($spent, $display, $workspace),
-            'budget' => $this->figure($budget, $display, $workspace),
-            'difference' => $this->figure($differenceBase, $display, $workspace),
-            'left' => $this->figure($leftBase, $display, $workspace),
-            'status' => $standing['status'],
-            'status_label' => $standing['label'],
-            'budget_percent' => $this->budgetPercent($spent, $budget),
-        ];
-    }
-
-    /**
-     * Spent as a percent of the budget. Omitted when the category has no budget.
-     */
-    private function budgetPercent(string $spent, string $budget): ?int
-    {
-        $budgetAmount = Decimal::of($budget);
-
-        if ($budgetAmount->isZero()) {
-            return null;
-        }
-
-        return (int) Decimal::of($spent)
-            ->multiply(Decimal::of('100'))
-            ->divide($budgetAmount, 0)
-            ->toString(0);
-    }
-
-    /**
-     * @param  Collection<int, CategoryBudget>  $lines
-     */
-    private function budgetAmount(Collection $lines, int $categoryId): string
-    {
-        $line = $lines->get($categoryId);
-
-        if (! $line instanceof CategoryBudget) {
-            return '0.00';
-        }
-
-        return Decimal::of((string) $line->amount)->toString(MoneyConverter::SCALE);
     }
 
     /**
@@ -309,7 +182,7 @@ class OverviewCatalog
             'total' => $this->figure($totalBase, $display, $workspace),
             'spent' => $this->figure($spentBase, $display, $workspace),
             'left' => $this->figure($total->subtract(Decimal::of($spentBase))->toString(MoneyConverter::SCALE), $display, $workspace),
-            'percent' => $this->budgetPercent($spentBase, $totalBase),
+            'percent' => CategorySpending::percent($spentBase, $totalBase),
         ];
     }
 
@@ -597,24 +470,6 @@ class OverviewCatalog
             'points' => [],
             'previous_points' => [],
         ];
-    }
-
-    /**
-     * @return array{status: 'over'|'under'|'on', label: string}
-     */
-    private function standing(string $difference): array
-    {
-        $value = Decimal::of($difference);
-
-        if ($value->isZero()) {
-            return ['status' => 'on', 'label' => 'On budget'];
-        }
-
-        if ($value->isNegative()) {
-            return ['status' => 'under', 'label' => 'Under budget'];
-        }
-
-        return ['status' => 'over', 'label' => 'Over budget'];
     }
 
     /**

@@ -145,15 +145,18 @@ test('averages cover the months of the chosen period', function () {
             ->where('averages.from.value', '2025-10')
             ->where('averages.through.value', '2026-09')
             ->where('averages.months', 12)
-            ->where('averages.income.base_amount', '100.00')
-            ->where('averages.spent.base_amount', '15.00')
-            ->where('averages.budgets', function ($budgets): bool {
-                $rows = collect($budgets)->mapWithKeys(fn (array $row): array => [
-                    $row['name'] => $row['spent']['base_amount'],
-                ])->all();
+            ->where('averages.categories', function ($rows): bool {
+                $rows = collect($rows)->keyBy('name');
 
-                return $rows === ['Groceries' => '5.00', 'Idle' => '0.00']
-                    || $rows === ['Idle' => '0.00', 'Groceries' => '5.00'];
+                return $rows['Groceries']['spent']['base_amount'] === '5.00'
+                    && $rows['Groceries']['budget']['base_amount'] === '100.00'
+                    && $rows['Groceries']['budget_percent'] === 5
+                    && $rows['Groceries']['status'] === 'under'
+                    && $rows['Idle']['budget']['base_amount'] === '100.00'
+                    && $rows['Idle']['budget_percent'] === 0
+                    && $rows['Unbudgeted']['spent']['base_amount'] === '10.00'
+                    && $rows['Unbudgeted']['budget']['base_amount'] === '0.00'
+                    && $rows['Unbudgeted']['budget_percent'] === null;
             }));
 });
 
@@ -178,11 +181,10 @@ test('averages start at the first recorded month', function () {
         ->assertInertia(fn (Assert $page) => $page
             ->where('averages.from.value', '2026-07')
             ->where('averages.through.value', '2026-10')
-            ->where('averages.months', 4)
-            ->where('averages.income.base_amount', '500.00'));
+            ->where('averages.months', 4));
 });
 
-test('budget averages are empty without budgets', function () {
+test('categories have no budget without budgets', function () {
     $this->travelTo('2026-10-20');
     $user = User::factory()->create();
 
@@ -190,8 +192,44 @@ test('budget averages are empty without budgets', function () {
         ->get(route('insights.index'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->where('averages.income.base_amount', '0.00')
-            ->where('averages.budgets', []));
+            ->where('averages.categories', fn ($rows): bool => collect($rows)->every(
+                fn (array $row): bool => $row['budget_percent'] === null && $row['budget']['base_amount'] === '0.00',
+            )));
+});
+
+test('income vs expenses totals the period and compares it with the one before', function () {
+    $this->travelTo('2026-12-08');
+    $user = User::factory()->create();
+    $account = Account::factory()->create();
+    $salary = Category::query()->where('name', 'Salary')->firstOrFail();
+    $groceries = Category::query()->where('name', 'Groceries')->firstOrFail();
+
+    foreach (['2026-10-31' => '999.00', '2026-11-05' => '300.00', '2026-11-20' => '200.00', '2026-12-01' => '9000.00'] as $date => $amount) {
+        recordTransaction($account, $user, [
+            'type' => TransactionType::Income,
+            'category' => $salary,
+            'amount' => $amount,
+            'booked_on' => $date,
+        ]);
+    }
+
+    foreach (['2026-10-15' => '400.00', '2026-11-10' => '650.00'] as $date => $amount) {
+        recordTransaction($account, $user, [
+            'category' => $groceries,
+            'amount' => $amount,
+            'booked_on' => $date,
+        ]);
+    }
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => 'custom', 'from' => '2026-11-01', 'to' => '2026-11-30']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('trends.summary.income.base_amount', '500.00')
+            ->where('trends.summary.spent.base_amount', '650.00')
+            ->where('trends.summary.net.base_amount', '-150.00')
+            ->where('trends.summary.net.negative', true)
+            ->where('trends.summary.change.base_amount', '-749.00'));
 });
 
 test('net worth is accounts plus assets at each month', function () {
@@ -335,6 +373,31 @@ test('net worth subtracts what is owed on loans', function () {
                     && $rows['2026-08']['debt']['base_amount'] === '50000.00'
                     && $rows['2026-10']['net_worth']['base_amount'] === '170000.00';
             }));
+});
+
+test('net worth summary compares the end of the period with its start', function () {
+    $this->travelTo('2026-10-20');
+    $user = User::factory()->create();
+    Account::factory()->create([
+        'opening_balance' => '200000.00',
+        'opening_balance_on' => '2026-01-01',
+    ]);
+    Loan::factory()->create([
+        'principal' => '120000.00',
+        'annual_rate' => '0',
+        'term_months' => 12,
+        'started_on' => '2026-03-15',
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => 'custom', 'from' => '2026-04-01', 'to' => '2026-10-20']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('net_worth.summary.net_worth.base_amount', '150000.00')
+            ->where('net_worth.summary.assets.base_amount', '200000.00')
+            ->where('net_worth.summary.liabilities.base_amount', '50000.00')
+            ->where('net_worth.summary.change.base_amount', '70000.00')
+            ->where('net_worth.summary.percent', 87.5));
 });
 
 test('trend figures follow the display currency', function () {
@@ -513,14 +576,14 @@ test('averages leave out the running month unless it is the only one', function 
             ->where('averages.from.value', '2026-10')
             ->where('averages.through.value', '2026-11')
             ->where('averages.months', 2)
-            ->where('averages.spent.base_amount', '50.00'));
+            ->where('averages.categories', fn ($rows): bool => collect($rows)->firstWhere('name', 'Groceries')['spent']['base_amount'] === '50.00'));
 
     $this->actingAs($user)
         ->get(route('insights.index', ['range' => 'this_month']))
         ->assertInertia(fn (Assert $page) => $page
             ->where('averages.from.value', '2026-12')
             ->where('averages.months', 1)
-            ->where('averages.spent.base_amount', '900.00'));
+            ->where('averages.categories', fn ($rows): bool => collect($rows)->firstWhere('name', 'Groceries')['spent']['base_amount'] === '900.00'));
 });
 
 test('averages over a custom range only count its own days', function () {
@@ -542,7 +605,7 @@ test('averages over a custom range only count its own days', function () {
         ->assertInertia(fn (Assert $page) => $page
             ->where('averages.from.value', '2026-11')
             ->where('averages.months', 1)
-            ->where('averages.spent.base_amount', '30.00'));
+            ->where('averages.categories', fn ($rows): bool => collect($rows)->firstWhere('name', 'Groceries')['spent']['base_amount'] === '30.00'));
 });
 
 test('the last day of the period is included', function () {
@@ -565,7 +628,7 @@ test('the last day of the period is included', function () {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('averages.months', 1)
-            ->where('averages.income.base_amount', '350.00')
+            ->where('trends.summary.income.base_amount', '350.00')
             ->where('trends.points', function ($points): bool {
                 $rows = collect($points)->keyBy('value');
 
@@ -576,5 +639,75 @@ test('the last day of the period is included', function () {
     $this->actingAs($user)
         ->get(route('insights.index', ['range' => 'custom', 'from' => '2026-11-13', 'to' => '2026-11-30']))
         ->assertInertia(fn (Assert $page) => $page
-            ->where('averages.income.base_amount', '350.00'));
+            ->where('trends.summary.income.base_amount', '350.00'));
+});
+
+test('categories average spending and budgets per month', function () {
+    $this->travelTo('2026-12-08');
+    $user = User::factory()->create();
+    $account = Account::factory()->create();
+    $groceries = Category::query()->where('name', 'Groceries')->firstOrFail();
+
+    foreach (['2026-09' => '100.00', '2026-10' => '100.00', '2026-11' => '150.00', '2026-12' => '200.00'] as $month => $amount) {
+        CategoryBudget::factory()->create([
+            'budget_month_id' => BudgetMonth::query()->firstOrCreate([
+                'workspace_id' => $user->workspace_id,
+                'month' => $month,
+            ])->id,
+            'category_id' => $groceries->id,
+            'amount' => $amount,
+        ]);
+    }
+
+    foreach (['2026-09-30' => '999.00', '2026-10-01' => '120.00', '2026-11-30' => '180.00', '2026-12-08' => '150.00'] as $date => $amount) {
+        recordTransaction($account, $user, [
+            'category' => $groceries,
+            'amount' => $amount,
+            'booked_on' => $date,
+        ]);
+    }
+
+    recordTransaction($account, $user, [
+        'category' => null,
+        'amount' => '25.00',
+        'booked_on' => '2026-11-15',
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => 'custom', 'from' => '2026-10-01', 'to' => '2026-12-31']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('averages.categories', function ($rows): bool {
+                $rows = collect($rows)->keyBy('name');
+
+                return $rows['Groceries']['spent']['base_amount'] === '150.00'
+                    && $rows['Groceries']['budget']['base_amount'] === '125.00'
+                    && $rows['Groceries']['budget_percent'] === 120
+                    && $rows['Groceries']['status'] === 'over'
+                    && $rows['Uncategorised']['spent']['base_amount'] === '12.50';
+            }));
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => '1y']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('averages.months', 3)
+            ->where('averages.categories', function ($rows): bool {
+                $groceries = collect($rows)->firstWhere('name', 'Groceries');
+
+                return $groceries['spent']['base_amount'] === '433.00'
+                    && $groceries['budget']['base_amount'] === '116.67'
+                    && $groceries['budget_percent'] === 371;
+            }));
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => 'last_month']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('averages.categories', function ($rows): bool {
+                $groceries = collect($rows)->firstWhere('name', 'Groceries');
+
+                return $groceries['spent']['base_amount'] === '180.00'
+                    && $groceries['budget']['base_amount'] === '150.00'
+                    && $groceries['budget_percent'] === 120
+                    && $groceries['status'] === 'over';
+            }));
 });

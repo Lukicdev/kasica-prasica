@@ -127,6 +127,7 @@ export function InsightsPeriodBar({ period }: { period: InsightsPeriod }) {
                     <Link
                         href={insights({ query: period.previous })}
                         preserveScroll
+                        preserveState
                         aria-label="Previous period"
                         data-test="previous-period"
                     >
@@ -149,6 +150,7 @@ export function InsightsPeriodBar({ period }: { period: InsightsPeriod }) {
                         <Link
                             href={insights({ query: period.next })}
                             preserveScroll
+                            preserveState
                             aria-label="Next period"
                             data-test="next-period"
                         >

@@ -40,6 +40,7 @@ class InsightsCatalog
         private MoneyConverter $converter,
         private AccountBalance $balances,
         private LoanSchedule $schedule,
+        private CategorySpending $categorySpending,
     ) {}
 
     /**
@@ -99,9 +100,13 @@ class InsightsCatalog
         }
 
         $rows = [];
+        $income = Decimal::of('0');
+        $spent = Decimal::of('0');
 
         foreach ($points as $point) {
             $bucket = $buckets[$point['key']];
+            $income = $income->add($bucket['income']);
+            $spent = $spent->add($bucket['spent']);
 
             $rows[] = $this->pointRow($point, [
                 'income' => $this->figure($bucket['income']->toString(MoneyConverter::SCALE), $display, $workspace),
@@ -109,18 +114,54 @@ class InsightsCatalog
             ]);
         }
 
+        $net = $income->subtract($spent);
+        $days = (int) $period->from->diffInDays($period->to) + 1;
+        $before = $this->totals($workspace, $period->from->subDays($days), $period->from);
+        $change = $net->subtract($before['income']->subtract($before['spent']));
+        $money = fn (Decimal $amount): array => $this->figure($amount->toString(MoneyConverter::SCALE), $display, $workspace);
+
         return [
             'points' => $rows,
+            'summary' => [
+                'net' => $money($net),
+                'income' => $money($income),
+                'spent' => $money($spent),
+                'change' => $money($change),
+            ],
         ];
     }
 
     /**
-     * Monthly income and spending averaged over the months of the chosen period.
+     * Income and spending booked from the first day up to, not including, the last.
+     *
+     * @return array{income: Decimal, spent: Decimal}
+     */
+    private function totals(Workspace $workspace, CarbonImmutable $from, CarbonImmutable $until): array
+    {
+        $sums = Transaction::query()
+            ->whereBelongsTo($workspace)
+            ->whereIn('type', [TransactionType::Income->value, TransactionType::Expense->value])
+            ->where('booked_on', '>=', $from->toDateString())
+            ->where('booked_on', '<', $until->toDateString())
+            ->get(['type', 'base_amount']);
+        $totals = ['income' => Decimal::of('0'), 'spent' => Decimal::of('0')];
+
+        foreach ($sums as $transaction) {
+            $field = $transaction->type === TransactionType::Income ? 'income' : 'spent';
+            $totals[$field] = $totals[$field]->add(Decimal::of((string) $transaction->base_amount));
+        }
+
+        return $totals;
+    }
+
+    /**
+     * Monthly spending per category averaged over the months of the chosen period.
      *
      * The window starts at the first month with income or spending, so months
-     * before the workspace had any records do not count as zero. Budgets lists
-     * every expense category that had a budget in those months, with what was
-     * actually spent in it, averaged over the same months.
+     * before the workspace had any records do not count as zero. Categories
+     * compare each expense category's average monthly spending with its
+     * average budget, taken over the months that had a budget for it, so
+     * months before budgeting started do not count as a zero budget.
      *
      * @return array<string, mixed>
      */
@@ -133,64 +174,61 @@ class InsightsCatalog
 
         $transactions = Transaction::query()
             ->whereBelongsTo($workspace)
-            ->whereIn('type', [TransactionType::Income->value, TransactionType::Expense->value])
+            ->where('type', TransactionType::Expense->value)
             ->where('booked_on', '>=', $first->start()->max($period->from)->toDateString())
             ->where('booked_on', '<', $last->endExclusive()->min($period->to->addDay())->toDateString())
-            ->get(['type', 'category_id', 'base_amount']);
+            ->get(['category_id', 'base_amount']);
 
-        $income = Decimal::of('0');
-        $spent = Decimal::of('0');
-        /** @var array<int, Decimal> $byCategory */
-        $byCategory = [];
+        /** @var array<int|string, Decimal> $spentByCategory */
+        $spentByCategory = [];
 
         foreach ($transactions as $transaction) {
-            $amount = Decimal::of((string) $transaction->base_amount);
-
-            if ($transaction->type === TransactionType::Income) {
-                $income = $income->add($amount);
-
-                continue;
-            }
-
-            $spent = $spent->add($amount);
-
-            if ($transaction->category_id !== null) {
-                $byCategory[$transaction->category_id] = ($byCategory[$transaction->category_id] ?? Decimal::of('0'))->add($amount);
-            }
+            $key = $transaction->category_id ?? 'none';
+            $spentByCategory[$key] = ($spentByCategory[$key] ?? Decimal::of('0'))->add(Decimal::of((string) $transaction->base_amount));
         }
 
-        $budgeted = Category::query()
-            ->whereBelongsTo($workspace)
-            ->where('kind', CategoryKind::Expense)
-            ->whereIn('id', CategoryBudget::query()
-                ->select('category_id')
-                ->whereIn('budget_month_id', BudgetMonth::query()
-                    ->select('id')
-                    ->whereBelongsTo($workspace)
-                    ->where('month', '>=', $first->value())
-                    ->where('month', '<=', $last->value())))
-            ->ordered()
-            ->get(['id', 'name', 'icon', 'color']);
+        /** @var array<int, Decimal> $budgets */
+        $budgets = [];
+        /** @var array<int, int> $budgetedMonths */
+        $budgetedMonths = [];
+        $lines = CategoryBudget::query()
+            ->whereIn('budget_month_id', BudgetMonth::query()
+                ->select('id')
+                ->whereBelongsTo($workspace)
+                ->where('month', '>=', $first->value())
+                ->where('month', '<=', $last->value()))
+            ->get(['category_id', 'amount']);
 
-        $average = fn (Decimal $total): array => $this->figure(
-            $total->divide($count, MoneyConverter::SCALE)->toString(MoneyConverter::SCALE),
-            $display,
-            $workspace,
-        );
+        foreach ($lines as $line) {
+            $budgets[$line->category_id] = ($budgets[$line->category_id] ?? Decimal::of('0'))->add(Decimal::of((string) $line->amount));
+            $budgetedMonths[$line->category_id] = ($budgetedMonths[$line->category_id] ?? 0) + 1;
+        }
+
+        $averageBudgets = [];
+
+        foreach ($budgets as $categoryId => $total) {
+            $averageBudgets[$categoryId] = $total
+                ->divide(Decimal::of((string) $budgetedMonths[$categoryId]), MoneyConverter::SCALE)
+                ->toString(MoneyConverter::SCALE);
+        }
+
+        $perMonth = fn (Decimal $total): string => $total->divide($count, MoneyConverter::SCALE)->toString(MoneyConverter::SCALE);
 
         return [
             'from' => $this->month($first),
             'through' => $this->month($last),
             'months' => count($months),
-            'income' => $average($income),
-            'spent' => $average($spent),
-            'budgets' => $budgeted->map(fn (Category $category): array => [
-                'id' => $category->id,
-                'name' => $category->name,
-                'icon' => $category->icon,
-                'color' => $category->color,
-                'spent' => $average($byCategory[$category->id] ?? Decimal::of('0')),
-            ])->values()->all(),
+            'categories' => $this->categorySpending->rows(
+                Category::query()
+                    ->whereBelongsTo($workspace)
+                    ->where('kind', CategoryKind::Expense)
+                    ->ordered()
+                    ->get(),
+                array_map($perMonth, $spentByCategory),
+                $averageBudgets,
+                $display,
+                $workspace,
+            ),
         ];
     }
 
@@ -251,13 +289,15 @@ class InsightsCatalog
         }
 
         $comparison = $this->comparisonDate($through);
+        $endDate = $period->to->toDateString();
+        $startDate = $period->from->subDay()->toDateString();
         $accounts = Account::query()
             ->whereBelongsTo($workspace)
             ->get(['id', 'currency', 'opening_balance', 'opening_balance_on']);
         $assets = Asset::query()
             ->whereBelongsTo($workspace)
             ->get(['id', 'currency', 'value', 'valued_on']);
-        $snapshotDates = array_values(array_unique([...array_values($dates), $today, $comparison['date']]));
+        $snapshotDates = array_values(array_unique([...array_values($dates), $today, $comparison['date'], $endDate, $startDate]));
 
         $balances = $this->balances->forAccountsThrough($accounts, $snapshotDates);
         $assetBases = $this->assetBases($assets, $workspace);
@@ -287,8 +327,26 @@ class InsightsCatalog
             ->subtract(Decimal::of($this->debtBase($loans, $comparison['date'], $workspace)))
             ->toString(MoneyConverter::SCALE);
 
+        $endWorth = $this->worthBase($accounts, $assetBases, $balances, $endDate, $workspace);
+        $endDebt = $this->debtBase($loans, $endDate, $workspace);
+        $endBase = Decimal::of($endWorth)->subtract(Decimal::of($endDebt))->toString(MoneyConverter::SCALE);
+        $startBase = Decimal::of($this->worthBase($accounts, $assetBases, $balances, $startDate, $workspace))
+            ->subtract(Decimal::of($this->debtBase($loans, $startDate, $workspace)))
+            ->toString(MoneyConverter::SCALE);
+
         return [
             'points' => $rows,
+            'summary' => [
+                'net_worth' => $this->figure($endBase, $display, $workspace),
+                'change' => $this->figure(
+                    Decimal::of($endBase)->subtract(Decimal::of($startBase))->toString(MoneyConverter::SCALE),
+                    $display,
+                    $workspace,
+                ),
+                'percent' => $this->changePercent($endBase, $startBase, 1),
+                'assets' => $this->figure($endWorth, $display, $workspace),
+                'liabilities' => $this->figure($endDebt, $display, $workspace),
+            ],
             'previous' => [
                 'month' => $comparison['month']->label(),
                 'day' => $comparison['day'],
@@ -385,9 +443,10 @@ class InsightsCatalog
     }
 
     /**
-     * How far the current total has moved from the earlier one, as a whole percent.
+     * How far the current total has moved from the earlier one, as a percent
+     * rounded to the given number of decimals.
      */
-    private function changePercent(string $current, string $previous): ?int
+    private function changePercent(string $current, string $previous, int $decimals = 0): int|float|null
     {
         $baseline = Decimal::of($previous);
 
@@ -399,11 +458,13 @@ class InsightsCatalog
             $baseline = Decimal::of('0')->subtract($baseline);
         }
 
-        return (int) Decimal::of($current)
+        $percent = Decimal::of($current)
             ->subtract(Decimal::of($previous))
             ->multiply(Decimal::of('100'))
-            ->divide($baseline, 0)
-            ->toString(0);
+            ->divide($baseline, $decimals)
+            ->toString($decimals);
+
+        return $decimals === 0 ? (int) $percent : (float) $percent;
     }
 
     /**

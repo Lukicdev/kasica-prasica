@@ -1,5 +1,10 @@
 import { Head } from '@inertiajs/react';
-import { type ComponentProps, type ReactNode } from 'react';
+import {
+    type ComponentProps,
+    type CSSProperties,
+    type ReactNode,
+    useState,
+} from 'react';
 import {
     Bar,
     BarChart,
@@ -9,7 +14,7 @@ import {
     XAxis,
     YAxis,
 } from 'recharts';
-import { CategoryLabel } from '@/components/category-label';
+import { CategorySpendingBars } from '@/components/category-spending-bars';
 import { InsightsPeriodBar } from '@/components/insights-period-bar';
 import { MoneyAmount } from '@/components/money-amount';
 import {
@@ -27,6 +32,7 @@ import {
     ChartTooltipContent,
     type ChartConfig,
 } from '@/components/ui/chart';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import { index as insights } from '@/routes/insights';
 import type {
@@ -38,6 +44,13 @@ import type {
     InsightsTrends,
 } from '@/types/insights';
 import type { OverviewFigure } from '@/types/overview';
+
+type InsightsTab = 'net-worth' | 'income-expenses';
+
+const tabs: { value: InsightsTab; label: string }[] = [
+    { value: 'net-worth', label: 'Net Worth' },
+    { value: 'income-expenses', label: 'Income vs Expenses' },
+];
 
 const chartConfig = {
     income: {
@@ -68,167 +81,302 @@ export default function Insights({
     averages: InsightsAverages;
     net_worth: InsightsNetWorth;
 }) {
+    const [tab, setTab] = useState<InsightsTab>('net-worth');
+
     return (
         <>
             <Head title="Insights" />
             <div className="flex h-full flex-1 flex-col gap-4 overflow-x-auto rounded-xl p-4">
-                <section className="flex flex-col gap-4 rounded-xl border border-sidebar-border/70 p-4 dark:border-sidebar-border">
+                <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                     <div className="flex flex-col gap-1">
-                        <h1 className="text-lg font-semibold tracking-tight">
+                        <p className="text-xs text-muted-foreground">
                             Insights
-                        </h1>
-                        <p className="text-sm text-muted-foreground">
-                            Income, spending, and net worth for the chosen
-                            period, in the display currency from the header.
                         </p>
+                        <h1 className="text-2xl font-semibold tracking-tight">
+                            {tabs.find((item) => item.value === tab)?.label}
+                        </h1>
                     </div>
                     <InsightsPeriodBar period={period} />
-                </section>
-                <Card data-test="trends">
-                    <CardHeader>
-                        <CardTitle>Income and spending</CardTitle>
-                        <CardDescription>
-                            {period.label}, per {period.by}.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <TrendChart points={trends.points} />
-                    </CardContent>
-                </Card>
-                <Card data-test="averages">
-                    <CardHeader>
-                        <CardTitle>Monthly averages</CardTitle>
-                        <CardDescription>
-                            {averages.months === 1
-                                ? `${averages.from.label}.`
-                                : `${averages.months} months, ${averages.from.label} through ${averages.through.label}.`}
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className="flex flex-col gap-6">
-                        <dl className="grid gap-4 sm:grid-cols-2">
-                            <AverageTile
-                                label="Income"
-                                figure={averages.income}
-                                test="average-income"
-                            />
-                            <AverageTile
-                                label="Expenses"
-                                figure={averages.spent}
-                                test="average-spent"
-                            />
-                        </dl>
-                        <div
-                            className="flex flex-col gap-2"
-                            data-test="average-budgets"
-                        >
-                            <h2 className="text-sm font-medium">
-                                Spending per budget
-                            </h2>
-                            {averages.budgets.length === 0 ? (
-                                <p className="text-sm text-muted-foreground">
-                                    No budgets in this period.
-                                </p>
-                            ) : (
-                                <ul className="divide-y rounded-lg border border-sidebar-border/70 dark:border-sidebar-border">
-                                    {averages.budgets.map((budget) => (
-                                        <li
-                                            key={budget.id}
-                                            className="flex items-center justify-between gap-4 px-4 py-2.5 text-sm"
-                                        >
-                                            <CategoryLabel
-                                                name={budget.name}
-                                                icon={budget.icon}
-                                                color={budget.color}
-                                            />
-                                            <span className="text-muted-foreground">
-                                                <MoneyAmount
-                                                    formatted={
-                                                        budget.spent.formatted
-                                                    }
-                                                    originalFormatted={
-                                                        budget.spent
-                                                            .original_formatted
-                                                    }
-                                                    className="font-medium text-foreground tabular-nums"
-                                                />{' '}
-                                                / month
-                                            </span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                        </div>
-                    </CardContent>
-                </Card>
-                <Card data-test="net-worth">
-                    <CardHeader>
-                        <CardTitle>Net worth</CardTitle>
-                        <CardDescription>
-                            Accounts and assets minus loans at the end of each{' '}
-                            {period.by}, {period.label}.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className="flex flex-col gap-4">
-                        <NetWorthChart points={net_worth.points} />
-                        <p
-                            className="text-sm text-muted-foreground"
-                            data-test="net-worth-previous"
-                        >
-                            In {net_worth.previous.month} on day{' '}
-                            {net_worth.previous.day}:{' '}
-                            <MoneyAmount
-                                formatted={net_worth.previous.balance.formatted}
-                                originalFormatted={
-                                    net_worth.previous.balance
-                                        .original_formatted
-                                }
-                                className="font-medium text-foreground"
-                            />
-                            {net_worth.previous.percent === null ? null : (
-                                <span
-                                    className={cn(
-                                        'font-medium',
-                                        net_worth.previous.percent > 0 &&
-                                            'text-success',
-                                        net_worth.previous.percent < 0 &&
-                                            'text-destructive',
-                                    )}
+                </header>
+                <Tabs
+                    value={tab}
+                    onValueChange={(next) => setTab(next as InsightsTab)}
+                >
+                    <TabsList aria-label="Insights">
+                        {tabs.map((item) => (
+                            <TabsTrigger
+                                key={item.value}
+                                value={item.value}
+                                data-test={`tab-${item.value}`}
+                            >
+                                {item.label}
+                            </TabsTrigger>
+                        ))}
+                    </TabsList>
+                    <TabsContent value="net-worth">
+                        <NetWorthSummary summary={net_worth.summary} />
+                        <Card data-test="net-worth">
+                            <CardHeader>
+                                <CardTitle>Net worth</CardTitle>
+                                <CardDescription>
+                                    Accounts and assets minus loans at the end
+                                    of each {period.by}, {period.label}.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent className="flex flex-col gap-4">
+                                <NetWorthChart points={net_worth.points} />
+                                <p
+                                    className="text-sm text-muted-foreground"
+                                    data-test="net-worth-previous"
                                 >
-                                    {' '}
-                                    ({net_worth.previous.percent > 0 ? '+' : ''}
-                                    {net_worth.previous.percent}%)
-                                </span>
-                            )}
-                        </p>
-                    </CardContent>
-                </Card>
+                                    In {net_worth.previous.month} on day{' '}
+                                    {net_worth.previous.day}:{' '}
+                                    <MoneyAmount
+                                        formatted={
+                                            net_worth.previous.balance.formatted
+                                        }
+                                        originalFormatted={
+                                            net_worth.previous.balance
+                                                .original_formatted
+                                        }
+                                        className="font-medium text-foreground"
+                                    />
+                                    {net_worth.previous.percent ===
+                                    null ? null : (
+                                        <span
+                                            className={cn(
+                                                'font-medium',
+                                                net_worth.previous.percent >
+                                                    0 && 'text-success',
+                                                net_worth.previous.percent <
+                                                    0 && 'text-destructive',
+                                            )}
+                                        >
+                                            {' '}
+                                            (
+                                            {net_worth.previous.percent > 0
+                                                ? '+'
+                                                : ''}
+                                            {net_worth.previous.percent}%)
+                                        </span>
+                                    )}
+                                </p>
+                            </CardContent>
+                        </Card>
+                    </TabsContent>
+                    <TabsContent value="income-expenses">
+                        <IncomeExpensesSummary summary={trends.summary} />
+                        <Card data-test="trends">
+                            <CardHeader>
+                                <CardTitle>Income and spending</CardTitle>
+                                <CardDescription>
+                                    {period.label}, per {period.by}.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                                <TrendChart points={trends.points} />
+                            </CardContent>
+                        </Card>
+                        <Card data-test="averages">
+                            <CardHeader>
+                                <CardTitle>Monthly averages</CardTitle>
+                                <CardDescription>
+                                    {averages.months === 1
+                                        ? `${averages.from.label}.`
+                                        : `${averages.months} months, ${averages.from.label} through ${averages.through.label}.`}
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent className="flex flex-col gap-4">
+                                <CategorySpendingBars
+                                    rows={averages.categories}
+                                    title="Spending per category"
+                                    description="Average spending per month against the average monthly budget."
+                                    label="Average monthly spending by category"
+                                    empty="No spending or budgets in this period."
+                                    data-test="average-categories"
+                                />
+                            </CardContent>
+                        </Card>
+                    </TabsContent>
+                </Tabs>
             </div>
         </>
     );
 }
 
-function AverageTile({
+function NetWorthSummary({
+    summary,
+}: {
+    summary: InsightsNetWorth['summary'];
+}) {
+    return (
+        <SummaryCard
+            title="Net worth"
+            total={summary.net_worth}
+            change={summary.change}
+            percent={summary.percent}
+            comparedTo="start of period"
+            figures={[
+                {
+                    label: 'Accounts & assets',
+                    color: 'var(--chart-1)',
+                    figure: summary.assets,
+                    test: 'net-worth-assets',
+                },
+                {
+                    label: 'Liabilities',
+                    color: 'var(--destructive)',
+                    figure: summary.liabilities,
+                    test: 'net-worth-liabilities',
+                },
+            ]}
+            data-test="net-worth-summary"
+        />
+    );
+}
+
+function IncomeExpensesSummary({
+    summary,
+}: {
+    summary: InsightsTrends['summary'];
+}) {
+    return (
+        <SummaryCard
+            title="Income vs expenses"
+            total={summary.net}
+            change={summary.change}
+            percent={null}
+            comparedTo="previous period"
+            figures={[
+                {
+                    label: 'Income',
+                    color: 'var(--color-income)',
+                    figure: summary.income,
+                    test: 'summary-income',
+                },
+                {
+                    label: 'Expenses',
+                    color: 'var(--color-spent)',
+                    figure: summary.spent,
+                    test: 'summary-spent',
+                },
+            ]}
+            style={
+                {
+                    '--color-income': chartConfig.income.color,
+                    '--color-spent': chartConfig.spent.color,
+                } as CSSProperties
+            }
+            data-test="income-expenses-summary"
+        />
+    );
+}
+
+function SummaryCard({
+    title,
+    total,
+    change,
+    percent,
+    comparedTo,
+    figures,
+    style,
+    'data-test': test,
+}: {
+    title: string;
+    total: OverviewFigure;
+    change: OverviewFigure;
+    percent: number | null;
+    comparedTo: string;
+    figures: {
+        label: string;
+        color: string;
+        figure: OverviewFigure;
+        test: string;
+    }[];
+    style?: CSSProperties;
+    'data-test': string;
+}) {
+    const rising = Number(change.base_amount) > 0;
+    const changeTone = change.negative
+        ? 'text-destructive'
+        : rising
+          ? 'text-success'
+          : 'text-muted-foreground';
+
+    return (
+        <Card data-test={test} className="py-5" style={style}>
+            <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-1">
+                    <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                        {title}
+                    </span>
+                    <div
+                        className="flex flex-wrap items-baseline gap-3"
+                        data-test="summary-total"
+                    >
+                        <MoneyAmount
+                            formatted={total.formatted}
+                            originalFormatted={total.original_formatted}
+                            className="text-3xl font-semibold tracking-tight tabular-nums"
+                        />
+                        {percent === null ? null : (
+                            <span
+                                className={cn(
+                                    'text-sm font-medium tabular-nums',
+                                    changeTone,
+                                )}
+                                data-test="summary-percent"
+                            >
+                                {percent > 0 ? '+' : ''}
+                                {percent.toFixed(1)}%
+                            </span>
+                        )}
+                    </div>
+                    <span
+                        className="text-xs text-muted-foreground tabular-nums"
+                        data-test="summary-change"
+                    >
+                        {rising ? '+' : ''}
+                        {change.formatted} vs {comparedTo}
+                    </span>
+                </div>
+                <dl className="flex gap-8">
+                    {figures.map((item) => (
+                        <SummaryFigure key={item.test} {...item} />
+                    ))}
+                </dl>
+            </CardContent>
+        </Card>
+    );
+}
+
+function SummaryFigure({
     label,
+    color,
     figure,
     test,
 }: {
     label: string;
+    color: string;
     figure: OverviewFigure;
     test: string;
 }) {
     return (
-        <div
-            className="flex flex-col gap-1 rounded-lg border border-sidebar-border/70 p-4 dark:border-sidebar-border"
-            data-test={test}
-        >
-            <dt className="text-sm text-muted-foreground">{label}</dt>
-            <dd className="text-2xl font-semibold tracking-tight tabular-nums">
+        <div className="flex flex-col gap-1" data-test={test}>
+            <dt className="flex items-center gap-2 text-xs text-muted-foreground">
+                <span
+                    className="size-2.5 rounded-full"
+                    style={{ backgroundColor: color }}
+                    aria-hidden
+                />
+                {label}
+            </dt>
+            <dd className="text-lg font-semibold tabular-nums">
                 <MoneyAmount
                     formatted={figure.formatted}
                     originalFormatted={figure.original_formatted}
                 />
             </dd>
-            <dd className="text-xs text-muted-foreground">Per month</dd>
         </div>
     );
 }
