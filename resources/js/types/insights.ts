@@ -5,7 +5,7 @@ export type InsightsMonth = {
     label: string;
 };
 
-export type InsightsTrendMonth = {
+export type InsightsTrendPoint = {
     value: string;
     label: string;
     short_label: string;
@@ -14,8 +14,7 @@ export type InsightsTrendMonth = {
 };
 
 export type InsightsTrends = {
-    through: InsightsMonth;
-    months: InsightsTrendMonth[];
+    points: InsightsTrendPoint[];
 };
 
 export type InsightsAverages = {
@@ -35,7 +34,7 @@ export type InsightsBudgetAverage = {
     spent: OverviewFigure;
 };
 
-export type InsightsNetWorthMonth = {
+export type InsightsNetWorthPoint = {
     value: string;
     label: string;
     short_label: string;
@@ -44,12 +43,35 @@ export type InsightsNetWorthMonth = {
 };
 
 export type InsightsNetWorth = {
-    through: InsightsMonth;
-    months: InsightsNetWorthMonth[];
+    points: InsightsNetWorthPoint[];
     previous: {
         month: string;
         day: number;
         balance: OverviewFigure;
         percent: number | null;
     };
+};
+
+export type InsightsRange =
+    | 'this_month'
+    | 'last_month'
+    | '6m'
+    | 'ytd'
+    | '1y'
+    | '2y'
+    | 'custom';
+
+export type InsightsGranularity = 'day' | 'week' | 'month' | 'year';
+
+export type InsightsPeriodQuery = Record<string, string>;
+
+export type InsightsPeriod = {
+    range: InsightsRange;
+    by: InsightsGranularity;
+    from: string;
+    to: string;
+    label: string;
+    query: InsightsPeriodQuery;
+    previous: InsightsPeriodQuery;
+    next: InsightsPeriodQuery | null;
 };

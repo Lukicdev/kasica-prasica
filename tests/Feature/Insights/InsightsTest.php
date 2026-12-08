@@ -67,8 +67,9 @@ test('trends cover the last twelve months', function () {
         ->assertInertia(fn (Assert $page) => $page
             ->component('insights/index')
             ->missing('comparison')
-            ->where('trends.through.value', '2026-10')
-            ->where('trends.months', function ($months): bool {
+            ->where('period.label', 'Nov 2025 – Oct 2026')
+            ->where('period.by', 'month')
+            ->where('trends.points', function ($months): bool {
                 $values = collect($months)->pluck('value')->all();
                 $may = collect($months)->firstWhere('value', '2026-05');
                 $october = collect($months)->firstWhere('value', '2026-10');
@@ -90,7 +91,7 @@ test('trends cover the last twelve months', function () {
             }));
 });
 
-test('averages cover the twelve completed months', function () {
+test('averages cover the months of the chosen period', function () {
     $this->travelTo('2026-10-20');
     $user = User::factory()->create();
     $account = Account::factory()->create();
@@ -138,7 +139,7 @@ test('averages cover the twelve completed months', function () {
     }
 
     $this->actingAs($user)
-        ->get(route('insights.index'))
+        ->get(route('insights.index', ['range' => '1y', 'date' => '2026-09-01']))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('averages.from.value', '2025-10')
@@ -261,14 +262,13 @@ test('net worth is accounts plus assets at each month', function () {
         ->get(route('insights.index'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->where('net_worth.through.value', '2026-10')
             ->where('net_worth.previous.month', 'September 2026')
             ->where('net_worth.previous.day', 20)
             ->where('net_worth.previous.balance.base_amount', '7425.00')
             ->where('net_worth.previous.balance.formatted', '63.19 EUR')
             ->where('net_worth.previous.balance.original_formatted', '7,425.00 RSD')
             ->where('net_worth.previous.percent', 0)
-            ->where('net_worth.months', function ($months): bool {
+            ->where('net_worth.points', function ($months): bool {
                 $amounts = collect($months)->mapWithKeys(fn ($month) => [
                     $month['value'] => $month['net_worth']['base_amount'],
                 ]);
@@ -325,7 +325,7 @@ test('net worth subtracts what is owed on loans', function () {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('net_worth.previous.balance.base_amount', '160000.00')
-            ->where('net_worth.months', function ($months): bool {
+            ->where('net_worth.points', function ($months): bool {
                 $rows = collect($months)->keyBy('value');
 
                 return $rows['2026-02']['net_worth']['base_amount'] === '200000.00'
@@ -364,11 +364,217 @@ test('trend figures follow the display currency', function () {
         ->get(route('insights.index'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->where('trends.months', function ($months): bool {
+            ->where('trends.points', function ($months): bool {
                 $october = collect($months)->firstWhere('value', '2026-10');
 
                 return is_array($october)
                     && $october['spent']['formatted'] === '10.68 EUR'
                     && $october['spent']['original_formatted'] === '1,255.00 RSD';
             }));
+});
+
+test('this month is bucketed by day through today', function () {
+    $this->travelTo('2026-12-08');
+    $user = User::factory()->create();
+    $account = Account::factory()->create([
+        'opening_balance' => '100.00',
+        'opening_balance_on' => '2026-11-01',
+    ]);
+    $groceries = Category::query()->where('name', 'Groceries')->firstOrFail();
+
+    recordTransaction($account, $user, [
+        'category' => $groceries,
+        'amount' => '30.00',
+        'booked_on' => '2026-12-03',
+    ]);
+    recordTransaction($account, $user, [
+        'category' => $groceries,
+        'amount' => '5.00',
+        'booked_on' => '2026-11-30',
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => 'this_month']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('period.range', 'this_month')
+            ->where('period.by', 'day')
+            ->where('period.label', 'December 2026')
+            ->where('period.from', '2026-12-01')
+            ->where('period.to', '2026-12-08')
+            ->where('period.previous', ['range' => 'this_month', 'date' => '2026-11-01', 'by' => 'day'])
+            ->where('period.next', null)
+            ->where('trends.points', function ($points): bool {
+                $rows = collect($points)->keyBy('value');
+
+                return count($points) === 8
+                    && $points[0]['short_label'] === 'Dec 1'
+                    && $rows['2026-12-03']['spent']['base_amount'] === '30.00'
+                    && $rows['2026-12-02']['spent']['base_amount'] === '0.00';
+            })
+            ->where('net_worth.points', function ($points): bool {
+                $rows = collect($points)->keyBy('value');
+
+                return $rows['2026-12-02']['net_worth']['base_amount'] === '95.00'
+                    && $rows['2026-12-08']['net_worth']['base_amount'] === '65.00';
+            }));
+});
+
+test('the previous period can be browsed and moved forward again', function () {
+    $this->travelTo('2026-12-08');
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => '6m', 'date' => '2026-06-01', 'by' => 'month']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('period.label', 'Jan – Jun 2026')
+            ->where('period.previous', ['range' => '6m', 'date' => '2025-12-01', 'by' => 'month'])
+            ->where('period.next', ['range' => '6m', 'date' => '2026-12-01', 'by' => 'month'])
+            ->where('trends.points', fn ($points): bool => collect($points)->pluck('value')->all() === [
+                '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06',
+            ]));
+});
+
+test('last month and year to date cover their own windows', function () {
+    $this->travelTo('2026-12-08');
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => 'last_month']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('period.label', 'November 2026')
+            ->where('period.to', '2026-11-30')
+            ->where('period.next', null));
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => 'ytd', 'by' => 'week']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('period.label', 'Jan 1 – Dec 8, 2026')
+            ->where('period.previous', ['range' => 'ytd', 'date' => '2025-12-31', 'by' => 'week'])
+            ->where('trends.points.0.value', '2025-12-29')
+            ->where('trends.points.0.label', 'Week of December 29, 2025'));
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => 'ytd', 'date' => '2025-12-31', 'by' => 'year']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('period.label', '2025')
+            ->where('period.next', ['range' => 'ytd', 'by' => 'year'])
+            ->where('trends.points', fn ($points): bool => count($points) === 1 && $points[0]['value'] === '2025'));
+});
+
+test('a custom range is shifted by its own length', function () {
+    $this->travelTo('2026-12-08');
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => 'custom', 'from' => '2026-11-10', 'to' => '2026-11-19']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('period.range', 'custom')
+            ->where('period.by', 'day')
+            ->where('period.label', 'Nov 10 – Nov 19, 2026')
+            ->where('period.previous', ['range' => 'custom', 'from' => '2026-10-31', 'to' => '2026-11-09', 'by' => 'day'])
+            ->where('period.next', ['range' => 'custom', 'from' => '2026-11-20', 'to' => '2026-11-29', 'by' => 'day'])
+            ->where('trends.points', fn ($points): bool => count($points) === 10));
+});
+
+test('an unknown period falls back to the last twelve months', function () {
+    $this->travelTo('2026-12-08');
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => 'custom', 'from' => 'nope', 'by' => 'hour']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('period.range', '1y')
+            ->where('period.by', 'month')
+            ->where('period.label', 'Jan – Dec 2026')
+            ->where('trends.points', fn ($points): bool => count($points) === 12));
+});
+
+test('averages leave out the running month unless it is the only one', function () {
+    $this->travelTo('2026-12-08');
+    $user = User::factory()->create();
+    $account = Account::factory()->create();
+    $groceries = Category::query()->where('name', 'Groceries')->firstOrFail();
+
+    foreach (['2026-10-05' => '40.00', '2026-11-05' => '60.00', '2026-12-03' => '900.00'] as $date => $amount) {
+        recordTransaction($account, $user, [
+            'category' => $groceries,
+            'amount' => $amount,
+            'booked_on' => $date,
+        ]);
+    }
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => '6m']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('averages.from.value', '2026-10')
+            ->where('averages.through.value', '2026-11')
+            ->where('averages.months', 2)
+            ->where('averages.spent.base_amount', '50.00'));
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => 'this_month']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('averages.from.value', '2026-12')
+            ->where('averages.months', 1)
+            ->where('averages.spent.base_amount', '900.00'));
+});
+
+test('averages over a custom range only count its own days', function () {
+    $this->travelTo('2026-12-08');
+    $user = User::factory()->create();
+    $account = Account::factory()->create();
+    $groceries = Category::query()->where('name', 'Groceries')->firstOrFail();
+
+    foreach (['2026-11-05' => '7.00', '2026-11-12' => '30.00', '2026-11-25' => '11.00'] as $date => $amount) {
+        recordTransaction($account, $user, [
+            'category' => $groceries,
+            'amount' => $amount,
+            'booked_on' => $date,
+        ]);
+    }
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => 'custom', 'from' => '2026-11-10', 'to' => '2026-11-19']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('averages.from.value', '2026-11')
+            ->where('averages.months', 1)
+            ->where('averages.spent.base_amount', '30.00'));
+});
+
+test('the last day of the period is included', function () {
+    $this->travelTo('2026-12-08');
+    $user = User::factory()->create();
+    $account = Account::factory()->create();
+    $salary = Category::query()->where('name', 'Salary')->firstOrFail();
+
+    foreach (['2026-11-13' => '100.00', '2026-11-30' => '250.00', '2026-12-01' => '9000.00'] as $date => $amount) {
+        recordTransaction($account, $user, [
+            'type' => TransactionType::Income,
+            'category' => $salary,
+            'amount' => $amount,
+            'booked_on' => $date,
+        ]);
+    }
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => 'last_month']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('averages.months', 1)
+            ->where('averages.income.base_amount', '350.00')
+            ->where('trends.points', function ($points): bool {
+                $rows = collect($points)->keyBy('value');
+
+                return count($points) === 30
+                    && $rows['2026-11-30']['income']['base_amount'] === '250.00';
+            }));
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => 'custom', 'from' => '2026-11-13', 'to' => '2026-11-30']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('averages.income.base_amount', '350.00'));
 });

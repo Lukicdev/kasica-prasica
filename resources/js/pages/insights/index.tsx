@@ -10,6 +10,7 @@ import {
     YAxis,
 } from 'recharts';
 import { CategoryLabel } from '@/components/category-label';
+import { InsightsPeriodBar } from '@/components/insights-period-bar';
 import { MoneyAmount } from '@/components/money-amount';
 import {
     Card,
@@ -31,8 +32,9 @@ import { index as insights } from '@/routes/insights';
 import type {
     InsightsAverages,
     InsightsNetWorth,
-    InsightsNetWorthMonth,
-    InsightsTrendMonth,
+    InsightsNetWorthPoint,
+    InsightsPeriod,
+    InsightsTrendPoint,
     InsightsTrends,
 } from '@/types/insights';
 import type { OverviewFigure } from '@/types/overview';
@@ -56,10 +58,12 @@ const netWorthChartConfig = {
 } satisfies ChartConfig;
 
 export default function Insights({
+    period,
     trends,
     averages,
     net_worth,
 }: {
+    period: InsightsPeriod;
     trends: InsightsTrends;
     averages: InsightsAverages;
     net_worth: InsightsNetWorth;
@@ -74,29 +78,30 @@ export default function Insights({
                             Insights
                         </h1>
                         <p className="text-sm text-muted-foreground">
-                            Income, spending, and net worth for the last 12
-                            months, in the display currency from the header.
+                            Income, spending, and net worth for the chosen
+                            period, in the display currency from the header.
                         </p>
                     </div>
+                    <InsightsPeriodBar period={period} />
                 </section>
                 <Card data-test="trends">
                     <CardHeader>
                         <CardTitle>Income and spending</CardTitle>
                         <CardDescription>
-                            The last 12 months, through {trends.through.label}.
+                            {period.label}, per {period.by}.
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
-                        <TrendChart months={trends.months} />
+                        <TrendChart points={trends.points} />
                     </CardContent>
                 </Card>
                 <Card data-test="averages">
                     <CardHeader>
                         <CardTitle>Monthly averages</CardTitle>
                         <CardDescription>
-                            {averages.months} completed months,{' '}
-                            {averages.from.label} through{' '}
-                            {averages.through.label}.
+                            {averages.months === 1
+                                ? `${averages.from.label}.`
+                                : `${averages.months} months, ${averages.from.label} through ${averages.through.label}.`}
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="flex flex-col gap-6">
@@ -159,12 +164,12 @@ export default function Insights({
                     <CardHeader>
                         <CardTitle>Net worth</CardTitle>
                         <CardDescription>
-                            Accounts and assets minus loans for the last 12
-                            months, through {net_worth.through.label}.
+                            Accounts and assets minus loans at the end of each{' '}
+                            {period.by}, {period.label}.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="flex flex-col gap-4">
-                        <NetWorthChart months={net_worth.months} />
+                        <NetWorthChart points={net_worth.points} />
                         <p
                             className="text-sm text-muted-foreground"
                             data-test="net-worth-previous"
@@ -239,8 +244,8 @@ type TrendChartRow = {
     spentOriginalFormatted: string | null;
 };
 
-function trendChartData(months: InsightsTrendMonth[]): TrendChartRow[] {
-    return months.map((month) => ({
+function trendChartData(points: InsightsTrendPoint[]): TrendChartRow[] {
+    return points.map((month) => ({
         month: month.short_label,
         label: month.label,
         income: chartAmount(month.income.amount),
@@ -252,7 +257,7 @@ function trendChartData(months: InsightsTrendMonth[]): TrendChartRow[] {
     }));
 }
 
-function TrendChart({ months }: { months: InsightsTrendMonth[] }) {
+function TrendChart({ points }: { points: InsightsTrendPoint[] }) {
     return (
         <ChartContainer
             config={chartConfig}
@@ -261,7 +266,7 @@ function TrendChart({ months }: { months: InsightsTrendMonth[] }) {
         >
             <BarChart
                 accessibilityLayer
-                data={trendChartData(months)}
+                data={trendChartData(points)}
                 margin={{ left: 12, right: 12 }}
             >
                 <CartesianGrid vertical={false} />
@@ -291,7 +296,7 @@ function TrendChart({ months }: { months: InsightsTrendMonth[] }) {
     );
 }
 
-function NetWorthChart({ months }: { months: InsightsNetWorthMonth[] }) {
+function NetWorthChart({ points }: { points: InsightsNetWorthPoint[] }) {
     return (
         <ChartContainer
             config={netWorthChartConfig}
@@ -300,7 +305,7 @@ function NetWorthChart({ months }: { months: InsightsNetWorthMonth[] }) {
         >
             <LineChart
                 accessibilityLayer
-                data={netWorthChartData(months)}
+                data={netWorthChartData(points)}
                 margin={{ left: 12, right: 12 }}
             >
                 <CartesianGrid vertical={false} />
@@ -345,9 +350,9 @@ type NetWorthChartRow = {
 };
 
 function netWorthChartData(
-    months: InsightsNetWorthMonth[],
+    points: InsightsNetWorthPoint[],
 ): NetWorthChartRow[] {
-    return months.map((month) => ({
+    return points.map((month) => ({
         month: month.short_label,
         label: month.label,
         netWorth: chartAmount(month.net_worth.amount),

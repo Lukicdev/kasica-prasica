@@ -19,23 +19,23 @@ use App\Money\LoanProjection;
 use App\Money\LoanSchedule;
 use App\Money\MoneyConverter;
 use App\Support\CalendarMonth;
+use App\Support\InsightsPeriod;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
 /**
- * Income against spending, and net worth, for the last twelve months.
+ * Income against spending, and net worth, over the chosen period.
  *
  * Income and spending are the sums of those transactions in the base currency.
  * Net worth is account balances plus asset values, minus what is still owed
  * on loans, on each date. Loan balances come from each loan's schedule.
  *
- * Averages cover the twelve completed months before the current one, so a
- * half-finished month does not pull them down.
+ * Averages cover the months of the same period, leaving out the current
+ * month while it is still running, so a half-finished month does not pull
+ * them down.
  */
 class InsightsCatalog
 {
-    private const int TREND_MONTHS = 12;
-
     public function __construct(
         private MoneyConverter $converter,
         private AccountBalance $balances,
@@ -44,51 +44,50 @@ class InsightsCatalog
 
     /**
      * @return array{
+     *     period: array<string, mixed>,
      *     trends: array<string, mixed>,
      *     averages: array<string, mixed>,
      *     net_worth: array<string, mixed>
      * }
      */
-    public function page(User $user): array
+    public function page(User $user, InsightsPeriod $period): array
     {
         $workspace = $user->workspace;
         $display = $user->display_currency;
 
         return [
-            'trends' => $this->trends($workspace, $display),
-            'averages' => $this->averages($workspace, $display),
-            'net_worth' => $this->netWorth($workspace, $display),
+            'period' => $period->toArray(),
+            'trends' => $this->trends($workspace, $display, $period),
+            'averages' => $this->averages($workspace, $display, $period),
+            'net_worth' => $this->netWorth($workspace, $display, $period),
         ];
     }
 
     /**
      * @return array<string, mixed>
      */
-    private function trends(Workspace $workspace, string $display): array
+    private function trends(Workspace $workspace, string $display, InsightsPeriod $period): array
     {
-        $through = CalendarMonth::current();
-        $months = $this->trendMonths($through);
-        $first = $months[0];
-        $last = $months[array_key_last($months)];
+        $points = $period->buckets();
         $transactions = Transaction::query()
             ->whereBelongsTo($workspace)
             ->whereIn('type', [TransactionType::Income->value, TransactionType::Expense->value])
-            ->where('booked_on', '>=', $first->start()->toDateString())
-            ->where('booked_on', '<', $last->endExclusive()->toDateString())
+            ->where('booked_on', '>=', $period->from->toDateString())
+            ->where('booked_on', '<', $period->to->addDay()->toDateString())
             ->get(['id', 'type', 'base_amount', 'booked_on']);
 
         /** @var array<string, array{income: Decimal, spent: Decimal}> $buckets */
         $buckets = [];
 
-        foreach ($months as $month) {
-            $buckets[$month->value()] = [
+        foreach ($points as $point) {
+            $buckets[$point['key']] = [
                 'income' => Decimal::of('0'),
                 'spent' => Decimal::of('0'),
             ];
         }
 
         foreach ($transactions as $transaction) {
-            $key = $transaction->booked_on->format('Y-m');
+            $key = $period->bucketKey($transaction->booked_on->toImmutable());
 
             if (! array_key_exists($key, $buckets)) {
                 continue;
@@ -101,23 +100,22 @@ class InsightsCatalog
 
         $rows = [];
 
-        foreach ($months as $index => $month) {
-            $bucket = $buckets[$month->value()];
+        foreach ($points as $point) {
+            $bucket = $buckets[$point['key']];
 
-            $rows[] = $this->monthRow($month, $index, [
+            $rows[] = $this->pointRow($point, [
                 'income' => $this->figure($bucket['income']->toString(MoneyConverter::SCALE), $display, $workspace),
                 'spent' => $this->figure($bucket['spent']->toString(MoneyConverter::SCALE), $display, $workspace),
             ]);
         }
 
         return [
-            'through' => $this->month($through),
-            'months' => $rows,
+            'points' => $rows,
         ];
     }
 
     /**
-     * Monthly income and spending averaged over up to twelve completed months.
+     * Monthly income and spending averaged over the months of the chosen period.
      *
      * The window starts at the first month with income or spending, so months
      * before the workspace had any records do not count as zero. Budgets lists
@@ -126,9 +124,9 @@ class InsightsCatalog
      *
      * @return array<string, mixed>
      */
-    private function averages(Workspace $workspace, string $display): array
+    private function averages(Workspace $workspace, string $display, InsightsPeriod $period): array
     {
-        $months = $this->averageMonths($workspace, CalendarMonth::current()->previous());
+        $months = $this->averageMonths($workspace, $period);
         $first = $months[0];
         $last = $months[array_key_last($months)];
         $count = Decimal::of((string) count($months));
@@ -136,8 +134,8 @@ class InsightsCatalog
         $transactions = Transaction::query()
             ->whereBelongsTo($workspace)
             ->whereIn('type', [TransactionType::Income->value, TransactionType::Expense->value])
-            ->where('booked_on', '>=', $first->start()->toDateString())
-            ->where('booked_on', '<', $last->endExclusive()->toDateString())
+            ->where('booked_on', '>=', $first->start()->max($period->from)->toDateString())
+            ->where('booked_on', '<', $last->endExclusive()->min($period->to->addDay())->toDateString())
             ->get(['type', 'category_id', 'base_amount']);
 
         $income = Decimal::of('0');
@@ -197,20 +195,32 @@ class InsightsCatalog
     }
 
     /**
-     * Twelve completed months, trimmed to start at the first recorded month.
+     * The calendar months the period touches, trimmed to the recorded ones.
      *
-     * With no records in the window, all twelve are kept and average to zero.
+     * The current month is left out while it is still running, so a
+     * half-finished month does not pull the averages down, unless it is the
+     * only month in the period. The months then start at the first one with
+     * income or spending; with no records at all, every month is kept and
+     * averages to zero.
      *
      * @return non-empty-list<CalendarMonth>
      */
-    private function averageMonths(Workspace $workspace, CalendarMonth $through): array
+    private function averageMonths(Workspace $workspace, InsightsPeriod $period): array
     {
-        $months = $this->trendMonths($through);
+        $months = [CalendarMonth::fromValue($period->from->format('Y-m'))];
+        $current = CalendarMonth::current()->value();
+
+        for ($cursor = $months[0]->next(); $cursor->start()->lessThanOrEqualTo($period->to); $cursor = $cursor->next()) {
+            if ($cursor->value() !== $current) {
+                $months[] = $cursor;
+            }
+        }
+
         $earliest = Transaction::query()
             ->whereBelongsTo($workspace)
             ->whereIn('type', [TransactionType::Income->value, TransactionType::Expense->value])
-            ->where('booked_on', '>=', $months[0]->start()->toDateString())
-            ->where('booked_on', '<', $through->endExclusive()->toDateString())
+            ->where('booked_on', '>=', $period->from->toDateString())
+            ->where('booked_on', '<', $months[array_key_last($months)]->endExclusive()->min($period->to->addDay())->toDateString())
             ->min('booked_on');
 
         if (! is_string($earliest)) {
@@ -229,14 +239,15 @@ class InsightsCatalog
     /**
      * @return array<string, mixed>
      */
-    private function netWorth(Workspace $workspace, string $display): array
+    private function netWorth(Workspace $workspace, string $display, InsightsPeriod $period): array
     {
         $through = CalendarMonth::current();
-        $months = $this->trendMonths($through);
+        $today = CarbonImmutable::today()->toDateString();
+        $points = $period->buckets();
         $dates = [];
 
-        foreach ($months as $month) {
-            $dates[$month->value()] = $this->asOf($month, $through);
+        foreach ($points as $point) {
+            $dates[$point['key']] = $point['end']->toDateString();
         }
 
         $comparison = $this->comparisonDate($through);
@@ -246,22 +257,18 @@ class InsightsCatalog
         $assets = Asset::query()
             ->whereBelongsTo($workspace)
             ->get(['id', 'currency', 'value', 'valued_on']);
-        $snapshotDates = array_values($dates);
-
-        if (! in_array($comparison['date'], $snapshotDates, true)) {
-            $snapshotDates[] = $comparison['date'];
-        }
+        $snapshotDates = array_values(array_unique([...array_values($dates), $today, $comparison['date']]));
 
         $balances = $this->balances->forAccountsThrough($accounts, $snapshotDates);
         $assetBases = $this->assetBases($assets, $workspace);
         $loans = $this->loanProjections($workspace);
         $rows = [];
 
-        foreach ($months as $index => $month) {
-            $date = $dates[$month->value()];
+        foreach ($points as $point) {
+            $date = $dates[$point['key']];
             $debt = $this->debtBase($loans, $date, $workspace);
 
-            $rows[] = $this->monthRow($month, $index, [
+            $rows[] = $this->pointRow($point, [
                 'net_worth' => $this->figure(
                     Decimal::of($this->worthBase($accounts, $assetBases, $balances, $date, $workspace))
                         ->subtract(Decimal::of($debt))
@@ -273,16 +280,15 @@ class InsightsCatalog
             ]);
         }
 
-        $currentBase = Decimal::of($this->worthBase($accounts, $assetBases, $balances, $dates[$through->value()], $workspace))
-            ->subtract(Decimal::of($this->debtBase($loans, $dates[$through->value()], $workspace)))
+        $currentBase = Decimal::of($this->worthBase($accounts, $assetBases, $balances, $today, $workspace))
+            ->subtract(Decimal::of($this->debtBase($loans, $today, $workspace)))
             ->toString(MoneyConverter::SCALE);
         $previousBase = Decimal::of($this->worthBase($accounts, $assetBases, $balances, $comparison['date'], $workspace))
             ->subtract(Decimal::of($this->debtBase($loans, $comparison['date'], $workspace)))
             ->toString(MoneyConverter::SCALE);
 
         return [
-            'through' => $this->month($through),
-            'months' => $rows,
+            'points' => $rows,
             'previous' => [
                 'month' => $comparison['month']->label(),
                 'day' => $comparison['day'],
@@ -430,47 +436,18 @@ class InsightsCatalog
     }
 
     /**
-     * The current month stops today. Earlier months use their last day.
-     */
-    private function asOf(CalendarMonth $month, CalendarMonth $through): string
-    {
-        if ($month->value() === $through->value()) {
-            return CarbonImmutable::now()->toDateString();
-        }
-
-        return $month->endExclusive()->subDay()->toDateString();
-    }
-
-    /**
+     * @param  array{key: string, label: string, short_label: string}  $point
      * @param  array<string, mixed>  $figures
      * @return array<string, mixed>
      */
-    private function monthRow(CalendarMonth $month, int $index, array $figures): array
+    private function pointRow(array $point, array $figures): array
     {
-        $withYear = $index === 0 || $month->start()->month === 1;
-
         return [
-            'value' => $month->value(),
-            'label' => $month->label(),
-            'short_label' => $month->start()->format($withYear ? 'M Y' : 'M'),
+            'value' => $point['key'],
+            'label' => $point['label'],
+            'short_label' => $point['short_label'],
             ...$figures,
         ];
-    }
-
-    /**
-     * @return non-empty-list<CalendarMonth>
-     */
-    private function trendMonths(CalendarMonth $through): array
-    {
-        $months = [$through];
-        $cursor = $through;
-
-        for ($index = 1; $index < self::TREND_MONTHS; $index++) {
-            $cursor = $cursor->previous();
-            array_unshift($months, $cursor);
-        }
-
-        return $months;
     }
 
     /**
