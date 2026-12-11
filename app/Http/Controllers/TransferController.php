@@ -88,7 +88,7 @@ class TransferController extends Controller
             : $this->formatter->format($this->balances->of($to), $to->currency);
         $message = $prefix.' '.$from->name.' is now '.$fromFormatted.'.';
 
-        if ($to !== null && $toFormatted !== null) {
+        if ($to !== null) {
             $message .= ' '.$to->name.' is now '.$toFormatted.'.';
         }
 
