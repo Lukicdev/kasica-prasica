@@ -222,7 +222,7 @@ export function CategorySpendingBars({
     );
 }
 
-function CategoryName({
+export function CategoryName({
     row,
 }: {
     row: {
