@@ -15,6 +15,7 @@ import {
     YAxis,
 } from 'recharts';
 import { CategorySpendingBars } from '@/components/category-spending-bars';
+import { IncomeBars } from '@/components/income-bars';
 import { InsightsPeriodBar } from '@/components/insights-period-bar';
 import { MoneyAmount } from '@/components/money-amount';
 import {
@@ -185,6 +186,12 @@ export default function Insights({
                             empty="No spending or budgets in this period."
                             className="gap-6 p-6"
                             data-test="average-categories"
+                        />
+                        <IncomeBars
+                            categories={averages.income_categories}
+                            people={averages.income_people}
+                            className="gap-6 p-6"
+                            data-test="average-income"
                         />
                     </TabsContent>
                 </Tabs>

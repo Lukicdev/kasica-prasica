@@ -184,6 +184,114 @@ test('averages start at the first recorded month', function () {
             ->where('averages.months', 4));
 });
 
+test('income per category averages each month and shares all income', function () {
+    $this->travelTo('2026-10-20');
+    $user = User::factory()->create();
+    $account = Account::factory()->create();
+    $salary = Category::query()->where('name', 'Salary')->firstOrFail();
+    $groceries = Category::query()->where('name', 'Groceries')->firstOrFail();
+    $sideGig = Category::factory()->income()->create(['name' => 'Side gig']);
+    Category::factory()->income()->archived()->create(['name' => 'Gone']);
+
+    foreach ([[$salary, '2026-07-05', '900.00'], [$salary, '2026-08-05', '900.00'], [$salary, '2026-09-05', '900.00'], [$sideGig, '2026-08-20', '300.00'], [null, '2026-09-25', '600.00'], [$salary, '2026-10-05', '9000.00']] as [$category, $date, $amount]) {
+        recordTransaction($account, $user, [
+            'type' => TransactionType::Income,
+            'category' => $category,
+            'amount' => $amount,
+            'booked_on' => $date,
+        ]);
+    }
+
+    recordTransaction($account, $user, [
+        'category' => $groceries,
+        'amount' => '450.00',
+        'booked_on' => '2026-08-10',
+    ]);
+    $sideGig->update(['archived_at' => now()]);
+
+    $this->actingAs($user)
+        ->get(route('insights.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('averages.months', 3)
+            ->where('averages.income_categories', function ($rows): bool {
+                $rows = collect($rows);
+                $named = $rows->keyBy('name');
+
+                return $rows->pluck('name')->all() === ['Salary', 'Side gig', 'Uncategorised']
+                    && $named['Salary']['earned']['base_amount'] === '900.00'
+                    && $named['Salary']['share'] === 75
+                    && $named['Side gig']['earned']['base_amount'] === '100.00'
+                    && $named['Side gig']['archived'] === true
+                    && $named['Side gig']['share'] === 8
+                    && $named['Uncategorised']['id'] === null
+                    && $named['Uncategorised']['earned']['base_amount'] === '200.00'
+                    && $named['Uncategorised']['share'] === 17;
+            }));
+});
+
+test('income per person averages each month and splits it by category', function () {
+    $this->travelTo('2026-10-20');
+    $ana = User::factory()->create(['name' => 'Ana']);
+    $marko = User::factory()->create(['name' => 'Marko']);
+    $account = Account::factory()->create();
+    $salary = Category::query()->where('name', 'Salary')->firstOrFail();
+
+    $freelance = Category::factory()->income()->create(['name' => 'Freelance']);
+
+    foreach ([[$marko, $salary, '2026-08-05', '400.00'], [$marko, $freelance, '2026-09-15', '200.00'], [$ana, $salary, '2026-08-05', '900.00'], [$ana, $salary, '2026-09-05', '900.00'], [$marko, $salary, '2026-10-05', '9000.00']] as [$person, $category, $date, $amount]) {
+        recordTransaction($account, $ana, [
+            'type' => TransactionType::Income,
+            'category' => $category,
+            'person' => $person,
+            'amount' => $amount,
+            'booked_on' => $date,
+        ]);
+    }
+
+    $unassigned = recordTransaction($account, $ana, [
+        'type' => TransactionType::Income,
+        'category' => $salary,
+        'amount' => '300.00',
+        'booked_on' => '2026-09-10',
+    ]);
+    $unassigned->update(['person_id' => null]);
+
+    recordTransaction($account, $marko, [
+        'category' => Category::query()->where('name', 'Groceries')->firstOrFail(),
+        'person' => $marko,
+        'amount' => '450.00',
+        'booked_on' => '2026-08-10',
+    ]);
+
+    $this->actingAs($ana)
+        ->get(route('insights.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('averages.months', 2)
+            ->where('averages.income_people', function ($rows): bool {
+                $rows = collect($rows);
+                $named = $rows->keyBy('name');
+
+                return $rows->pluck('name')->all() === ['Ana', 'Marko', 'Unassigned']
+                    && $named['Ana']['earned']['base_amount'] === '900.00'
+                    && $named['Ana']['share'] === 67
+                    && $named['Marko']['earned']['base_amount'] === '300.00'
+                    && $named['Marko']['share'] === 22
+                    && collect($named['Ana']['categories'])->pluck('name')->all() === ['Salary']
+                    && $named['Ana']['categories'][0]['earned']['base_amount'] === '900.00'
+                    && $named['Ana']['categories'][0]['share'] === 100
+                    && collect($named['Marko']['categories'])->pluck('name')->all() === ['Salary', 'Freelance']
+                    && $named['Marko']['categories'][0]['earned']['base_amount'] === '200.00'
+                    && $named['Marko']['categories'][0]['share'] === 67
+                    && $named['Marko']['categories'][1]['earned']['base_amount'] === '100.00'
+                    && $named['Marko']['categories'][1]['share'] === 33
+                    && $named['Unassigned']['id'] === null
+                    && $named['Unassigned']['earned']['base_amount'] === '150.00'
+                    && $named['Unassigned']['share'] === 11;
+            }));
+});
+
 test('categories have no budget without budgets', function () {
     $this->travelTo('2026-10-20');
     $user = User::factory()->create();

@@ -23,11 +23,31 @@ export type InsightsTrends = {
     };
 };
 
+export type InsightsIncomeRow = {
+    id: number | null;
+    name: string;
+    icon: string | null;
+    color: string | null;
+    archived: boolean;
+    earned: OverviewFigure;
+    share: number;
+};
+
+export type InsightsIncomePersonRow = {
+    id: number | null;
+    name: string;
+    earned: OverviewFigure;
+    share: number;
+    categories: InsightsIncomeRow[];
+};
+
 export type InsightsAverages = {
     from: InsightsMonth;
     through: InsightsMonth;
     months: number;
     categories: OverviewExpenseRow[];
+    income_categories: InsightsIncomeRow[];
+    income_people: InsightsIncomePersonRow[];
 };
 
 export type InsightsNetWorthPoint = {

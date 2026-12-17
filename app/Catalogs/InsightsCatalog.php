@@ -26,6 +26,9 @@ use Illuminate\Support\Collection;
 /**
  * Income against spending, and net worth, over the chosen period.
  *
+ * Income per category and per person is averaged per month like spending,
+ * over the same months, alongside each one's share of all income.
+ *
  * Income and spending are the sums of those transactions in the base currency.
  * Net worth is account balances plus asset values, minus what is still owed
  * on loans, on each date. Loan balances come from each loan's schedule.
@@ -174,17 +177,29 @@ class InsightsCatalog
 
         $transactions = Transaction::query()
             ->whereBelongsTo($workspace)
-            ->where('type', TransactionType::Expense->value)
+            ->whereIn('type', [TransactionType::Income->value, TransactionType::Expense->value])
             ->where('booked_on', '>=', $first->start()->max($period->from)->toDateString())
             ->where('booked_on', '<', $last->endExclusive()->min($period->to->addDay())->toDateString())
-            ->get(['category_id', 'base_amount']);
+            ->get(['type', 'category_id', 'person_id', 'base_amount']);
 
         /** @var array<int|string, Decimal> $spentByCategory */
         $spentByCategory = [];
+        /** @var array<int|string, Decimal> $earnedByCategory */
+        $earnedByCategory = [];
+        /** @var array<int|string, array<int|string, Decimal>> $earnedByPerson */
+        $earnedByPerson = [];
 
         foreach ($transactions as $transaction) {
             $key = $transaction->category_id ?? 'none';
-            $spentByCategory[$key] = ($spentByCategory[$key] ?? Decimal::of('0'))->add(Decimal::of((string) $transaction->base_amount));
+            $amount = Decimal::of((string) $transaction->base_amount);
+
+            if ($transaction->type === TransactionType::Income) {
+                $earnedByCategory[$key] = ($earnedByCategory[$key] ?? Decimal::of('0'))->add($amount);
+                $person = $transaction->person_id ?? 'none';
+                $earnedByPerson[$person][$key] = ($earnedByPerson[$person][$key] ?? Decimal::of('0'))->add($amount);
+            } else {
+                $spentByCategory[$key] = ($spentByCategory[$key] ?? Decimal::of('0'))->add($amount);
+            }
         }
 
         /** @var array<int, Decimal> $budgets */
@@ -212,6 +227,11 @@ class InsightsCatalog
                 ->toString(MoneyConverter::SCALE);
         }
 
+        $incomeCategories = Category::query()
+            ->whereBelongsTo($workspace)
+            ->whereIn('id', array_filter(array_keys($earnedByCategory), is_int(...)))
+            ->ordered()
+            ->get();
         $perMonth = fn (Decimal $total): string => $total->divide($count, MoneyConverter::SCALE)->toString(MoneyConverter::SCALE);
 
         return [
@@ -229,7 +249,125 @@ class InsightsCatalog
                 $display,
                 $workspace,
             ),
+            'income_categories' => $this->incomeByCategory(
+                array_map($perMonth, $earnedByCategory),
+                $incomeCategories,
+                $display,
+                $workspace,
+            ),
+            'income_people' => $this->incomeByPerson(
+                array_map(fn (array $categories): array => array_map($perMonth, $categories), $earnedByPerson),
+                $incomeCategories,
+                $display,
+                $workspace,
+            ),
         ];
+    }
+
+    /**
+     * Average monthly income per income category, with its share of all income.
+     *
+     * Only categories with income show, so archived ones appear while they
+     * still earned something. Income without a category gets its own row last.
+     *
+     * @param  array<int|string, string>  $earned  base amounts keyed by category id, or 'none'
+     * @param  Collection<int, Category>  $categories  every category with income, in order
+     * @return list<array<string, mixed>>
+     */
+    private function incomeByCategory(array $earned, Collection $categories, string $display, Workspace $workspace): array
+    {
+        $rows = [];
+
+        foreach ($categories as $category) {
+            if (! isset($earned[$category->id])) {
+                continue;
+            }
+
+            $rows[] = [
+                'id' => $category->id,
+                'name' => $category->name,
+                'icon' => $category->icon,
+                'color' => $category->color,
+                'archived' => $category->archived_at !== null,
+                'amount' => $earned[$category->id],
+            ];
+        }
+
+        if (isset($earned['none'])) {
+            $rows[] = ['id' => null, 'name' => 'Uncategorised', 'icon' => null, 'color' => null, 'archived' => false, 'amount' => $earned['none']];
+        }
+
+        return $this->incomeShares($rows, $display, $workspace);
+    }
+
+    /**
+     * Average monthly income per workspace member, with their share of all
+     * income, and their own income per category, each with its share of
+     * that person's income. Income recorded without a person gets its own
+     * row last.
+     *
+     * @param  array<int|string, array<int|string, string>>  $earned  base amounts keyed by user id, or 'none', then by category id, or 'none'
+     * @param  Collection<int, Category>  $categories  every category with income, in order
+     * @return list<array<string, mixed>>
+     */
+    private function incomeByPerson(array $earned, Collection $categories, string $display, Workspace $workspace): array
+    {
+        $people = User::query()
+            ->whereBelongsTo($workspace)
+            ->whereIn('id', array_filter(array_keys($earned), is_int(...)))
+            ->orderBy('name')
+            ->get(['id', 'name']);
+        $row = fn (?int $id, string $name, array $byCategory): array => [
+            'id' => $id,
+            'name' => $name,
+            'amount' => array_reduce(
+                $byCategory,
+                fn (Decimal $total, string $amount): Decimal => $total->add(Decimal::of($amount)),
+                Decimal::of('0'),
+            )->toString(MoneyConverter::SCALE),
+            'categories' => $this->incomeByCategory($byCategory, $categories, $display, $workspace),
+        ];
+        $rows = [];
+
+        foreach ($people as $person) {
+            $rows[] = $row($person->id, $person->name, $earned[$person->id]);
+        }
+
+        if (isset($earned['none'])) {
+            $rows[] = $row(null, 'Unassigned', $earned['none']);
+        }
+
+        return $this->incomeShares($rows, $display, $workspace);
+    }
+
+    /**
+     * Turns each row's amount into a figure and its whole-percent share of
+     * the rows' total.
+     *
+     * @param  list<array<string, mixed>&array{amount: string}>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private function incomeShares(array $rows, string $display, Workspace $workspace): array
+    {
+        $total = Decimal::of('0');
+
+        foreach ($rows as $row) {
+            $total = $total->add(Decimal::of($row['amount']));
+        }
+
+        return array_map(function (array $row) use ($total, $display, $workspace): array {
+            $amount = $row['amount'];
+            unset($row['amount']);
+
+            return [
+                ...$row,
+                'earned' => $this->figure($amount, $display, $workspace),
+                'share' => $total->isZero() ? 0 : (int) Decimal::of($amount)
+                    ->multiply(Decimal::of('100'))
+                    ->divide($total, 0)
+                    ->toString(0),
+            ];
+        }, $rows);
     }
 
     /**
