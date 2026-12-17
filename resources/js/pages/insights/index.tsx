@@ -14,6 +14,7 @@ import {
     XAxis,
     YAxis,
 } from 'recharts';
+import { AverageFigure } from '@/components/average-figure';
 import { CategorySpendingBars } from '@/components/category-spending-bars';
 import { IncomeBars } from '@/components/income-bars';
 import { InsightsPeriodBar } from '@/components/insights-period-bar';
@@ -183,11 +184,25 @@ export default function Insights({
                             title="Spending per category"
                             description="Average spending per month against the average monthly budget."
                             label="Average monthly spending by category"
+                            summary={
+                                <AverageFigure
+                                    label="Average spending"
+                                    figure={averages.spent}
+                                    months={averages.months}
+                                    from={averages.from.label}
+                                    through={averages.through.label}
+                                    data-test="spending-average"
+                                />
+                            }
                             empty="No spending or budgets in this period."
                             className="gap-6 p-6"
                             data-test="average-categories"
                         />
                         <IncomeBars
+                            average={averages.income}
+                            months={averages.months}
+                            from={averages.from.label}
+                            through={averages.through.label}
                             categories={averages.income_categories}
                             people={averages.income_people}
                             className="gap-6 p-6"

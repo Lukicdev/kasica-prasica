@@ -46,6 +46,8 @@ export type InsightsAverages = {
     through: InsightsMonth;
     months: number;
     categories: OverviewExpenseRow[];
+    spent: OverviewFigure;
+    income: OverviewFigure;
     income_categories: InsightsIncomeRow[];
     income_people: InsightsIncomePersonRow[];
 };

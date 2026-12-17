@@ -1,6 +1,6 @@
 import { Link } from '@inertiajs/react';
 import { ArrowDownWideNarrow, ArrowUpWideNarrow } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { EntityIcon } from '@/components/entity-icon';
 import { MoneyAmount } from '@/components/money-amount';
 import { Badge } from '@/components/ui/badge';
@@ -62,10 +62,12 @@ export function CategorySpendingBars({
     label,
     empty,
     description,
+    summary,
     className,
     'data-test': dataTest,
 }: {
     rows: OverviewExpenseRow[];
+    summary?: ReactNode;
     title?: string;
     label: string;
     empty: string;
@@ -129,6 +131,7 @@ export function CategorySpendingBars({
                     {order === 'highest' ? 'Highest first' : 'Lowest first'}
                 </Button>
             </div>
+            {summary}
             {bars.length === 0 ? (
                 <p className="text-sm text-muted-foreground">{empty}</p>
             ) : (

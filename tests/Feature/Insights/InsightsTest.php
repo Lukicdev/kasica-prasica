@@ -214,6 +214,8 @@ test('income per category averages each month and shares all income', function (
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('averages.months', 3)
+            ->where('averages.income.base_amount', '1200.00')
+            ->where('averages.spent.base_amount', '150.00')
             ->where('averages.income_categories', function ($rows): bool {
                 $rows = collect($rows);
                 $named = $rows->keyBy('name');
@@ -269,6 +271,8 @@ test('income per person averages each month and splits it by category', function
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('averages.months', 2)
+            ->where('averages.income.base_amount', '1350.00')
+            ->where('averages.spent.base_amount', '225.00')
             ->where('averages.income_people', function ($rows): bool {
                 $rows = collect($rows);
                 $named = $rows->keyBy('name');

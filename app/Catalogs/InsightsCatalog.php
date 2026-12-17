@@ -249,6 +249,8 @@ class InsightsCatalog
                 $display,
                 $workspace,
             ),
+            'spent' => $this->figure($perMonth($this->sum($spentByCategory)), $display, $workspace),
+            'income' => $this->figure($perMonth($this->sum($earnedByCategory)), $display, $workspace),
             'income_categories' => $this->incomeByCategory(
                 array_map($perMonth, $earnedByCategory),
                 $incomeCategories,
@@ -262,6 +264,14 @@ class InsightsCatalog
                 $workspace,
             ),
         ];
+    }
+
+    /**
+     * @param  array<int|string, Decimal>  $amounts
+     */
+    private function sum(array $amounts): Decimal
+    {
+        return array_reduce($amounts, fn (Decimal $total, Decimal $amount): Decimal => $total->add($amount), Decimal::of('0'));
     }
 
     /**

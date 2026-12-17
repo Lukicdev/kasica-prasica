@@ -1,6 +1,7 @@
 import { ArrowDownWideNarrow, ArrowUpWideNarrow } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { CategoryName } from '@/components/category-spending-bars';
+import { AverageFigure } from '@/components/average-figure';
 import { MoneyAmount } from '@/components/money-amount';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -61,11 +62,19 @@ function ordered<T extends { name: string; earned: OverviewFigure }>(
 }
 
 export function IncomeBars({
+    average,
+    months,
+    from,
+    through,
     categories,
     people,
     className,
     'data-test': dataTest,
 }: {
+    average: OverviewFigure;
+    months: number;
+    from: string;
+    through: string;
     categories: InsightsIncomeRow[];
     people: InsightsIncomePersonRow[];
     className?: string;
@@ -140,6 +149,14 @@ export function IncomeBars({
                     </Button>
                 </div>
             </div>
+            <AverageFigure
+                label="Average income"
+                figure={average}
+                months={months}
+                from={from}
+                through={through}
+                data-test="income-average"
+            />
             {isEmpty ? (
                 <p className="text-sm text-muted-foreground">
                     No income in this period.
