@@ -24,6 +24,16 @@ final class SpreadsheetReference
 
     public const string DIFFERENCE = '32887.54';
 
+    /**
+     * Budget minus spent, over the categories still under their budget.
+     */
+    public const string CATEGORIES_LEFT = '31584.84';
+
+    /**
+     * Spent minus budget, over the categories past their budget.
+     */
+    public const string CATEGORIES_OVER = '64472.38';
+
     public const string LEFTOVER = '15277.46';
 
     public const string UNALLOCATED = '48165.00';

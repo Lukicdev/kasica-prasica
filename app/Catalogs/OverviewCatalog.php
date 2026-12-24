@@ -41,7 +41,7 @@ class OverviewCatalog
      *     month: array{value: string, label: string, previous: string, next: string, entry_date: string},
      *     expenses: array{rows: list<array<string, mixed>>},
      *     totals: array{income: array<string, mixed>, spent: array<string, mixed>},
-     *     budget: array{total: array<string, mixed>, spent: array<string, mixed>, left: array<string, mixed>, percent: int|null},
+     *     budget: array{total: array<string, mixed>, spent: array<string, mixed>, left: array<string, mixed>, categories_left: array<string, mixed>, categories_over: array<string, mixed>, percent: int|null},
      *     summary: array{savings_rate: int|null, pace: array<string, mixed>|null},
      *     flow: array{
      *         from: string|null,
@@ -116,7 +116,7 @@ class OverviewCatalog
                 'income' => $this->figure($incomeBase, $display, $workspace),
                 'spent' => $this->figure($spentBase, $display, $workspace),
             ],
-            'budget' => $this->budgetTotals($lines, $spentBase, $display, $workspace),
+            'budget' => $this->budgetTotals($lines, $spentByCategory, $spentBase, $display, $workspace),
             'summary' => $this->summary($incomeBase, $spentBase, $month, $display, $workspace),
             'flow' => $this->flow($user, $month, $display),
             'balance' => $this->balance($user, $display),
@@ -164,16 +164,30 @@ class OverviewCatalog
      * The month's plan against what was actually spent. Total is every
      * budget line of the month; spent is every expense, uncategorised
      * included; left is what remains, negative once the plan is overrun.
+     * Categories left adds up only the categories still under their budget,
+     * so overspending in one does not reduce it. Categories over adds up
+     * the overspending itself, leaving out categories without a budget.
      *
      * @param  Collection<int, CategoryBudget>  $lines
-     * @return array{total: array<string, mixed>, spent: array<string, mixed>, left: array<string, mixed>, percent: int|null}
+     * @param  array<int|string, string>  $spentByCategory
+     * @return array{total: array<string, mixed>, spent: array<string, mixed>, left: array<string, mixed>, categories_left: array<string, mixed>, categories_over: array<string, mixed>, percent: int|null}
      */
-    private function budgetTotals(Collection $lines, string $spentBase, string $display, Workspace $workspace): array
+    private function budgetTotals(Collection $lines, array $spentByCategory, string $spentBase, string $display, Workspace $workspace): array
     {
         $total = Decimal::of('0');
+        $categoriesLeft = Decimal::of('0');
+        $categoriesOver = Decimal::of('0');
 
         foreach ($lines as $line) {
-            $total = $total->add(Decimal::of((string) $line->amount));
+            $amount = Decimal::of((string) $line->amount);
+            $left = $amount->subtract(Decimal::of($spentByCategory[$line->category_id] ?? '0'));
+            $total = $total->add($amount);
+
+            if (! $left->isNegative()) {
+                $categoriesLeft = $categoriesLeft->add($left);
+            } elseif (! $amount->isZero()) {
+                $categoriesOver = $categoriesOver->subtract($left);
+            }
         }
 
         $totalBase = $total->toString(MoneyConverter::SCALE);
@@ -182,6 +196,8 @@ class OverviewCatalog
             'total' => $this->figure($totalBase, $display, $workspace),
             'spent' => $this->figure($spentBase, $display, $workspace),
             'left' => $this->figure($total->subtract(Decimal::of($spentBase))->toString(MoneyConverter::SCALE), $display, $workspace),
+            'categories_left' => $this->figure($categoriesLeft->toString(MoneyConverter::SCALE), $display, $workspace),
+            'categories_over' => $this->figure($categoriesOver->toString(MoneyConverter::SCALE), $display, $workspace),
             'percent' => CategorySpending::percent($spentBase, $totalBase),
         ];
     }

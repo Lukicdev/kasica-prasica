@@ -286,7 +286,7 @@ function BudgetSummary({
                     </Badge>
                 )}
             </div>
-            <dl className="grid gap-4 sm:grid-cols-3">
+            <dl className="flex flex-col gap-x-8 gap-y-4 sm:flex-row sm:flex-wrap sm:justify-between">
                 <div
                     className="flex flex-col gap-1"
                     data-test="overview-budget-total"
@@ -301,38 +301,85 @@ function BudgetSummary({
                         />
                     </dd>
                 </div>
+                {budget.percent === null ? (
+                    <div
+                        className="flex flex-col gap-1"
+                        data-test="overview-budget-spent"
+                    >
+                        <dt className="text-sm text-muted-foreground">Spent</dt>
+                        <dd className="text-base font-medium tabular-nums">
+                            <MoneyAmount
+                                formatted={budget.spent.formatted}
+                                originalFormatted={
+                                    budget.spent.original_formatted
+                                }
+                                direction={flowDirection(
+                                    budget.spent,
+                                    'expense',
+                                )}
+                            />
+                        </dd>
+                    </div>
+                ) : (
+                    <div
+                        className="flex flex-col gap-1"
+                        data-test="overview-budget-left"
+                    >
+                        <dt className="text-sm text-muted-foreground">
+                            {over ? 'Over budget' : 'Left'}
+                        </dt>
+                        <dd
+                            className={cn(
+                                'flex flex-wrap items-center gap-x-2 text-base font-medium tabular-nums',
+                                over ? 'text-destructive' : 'text-success',
+                                budget.left.base_amount === '0.00' &&
+                                    'text-foreground',
+                            )}
+                        >
+                            <MoneyAmount
+                                formatted={budget.left.formatted}
+                                originalFormatted={
+                                    budget.left.original_formatted
+                                }
+                            />
+                            <span
+                                className="text-sm text-muted-foreground"
+                                data-test="overview-budget-spent"
+                            >
+                                ({budget.spent.formatted} spent)
+                            </span>
+                        </dd>
+                    </div>
+                )}
                 <div
                     className="flex flex-col gap-1"
-                    data-test="overview-budget-spent"
-                >
-                    <dt className="text-sm text-muted-foreground">Spent</dt>
-                    <dd className="text-base font-medium tabular-nums">
-                        <MoneyAmount
-                            formatted={budget.spent.formatted}
-                            originalFormatted={budget.spent.original_formatted}
-                            direction={flowDirection(budget.spent, 'expense')}
-                        />
-                    </dd>
-                </div>
-                <div
-                    className="flex flex-col gap-1"
-                    data-test="overview-budget-left"
+                    data-test="overview-budget-categories-left"
                 >
                     <dt className="text-sm text-muted-foreground">
-                        {over ? 'Over budget' : 'Left'}
+                        Left in categories
                     </dt>
                     <dd
                         className={cn(
-                            'text-base font-medium tabular-nums',
-                            over ? 'text-destructive' : 'text-success',
-                            budget.left.base_amount === '0.00' &&
-                                'text-foreground',
+                            'flex flex-wrap items-center gap-x-2 text-base font-medium tabular-nums',
+                            budget.categories_left.base_amount !== '0.00' &&
+                                'text-success',
                         )}
                     >
                         <MoneyAmount
-                            formatted={budget.left.formatted}
-                            originalFormatted={budget.left.original_formatted}
+                            formatted={budget.categories_left.formatted}
+                            originalFormatted={
+                                budget.categories_left.original_formatted
+                            }
                         />
+                        {budget.categories_over.base_amount ===
+                        '0.00' ? null : (
+                            <span
+                                className="text-sm text-destructive"
+                                data-test="overview-budget-categories-over"
+                            >
+                                ({budget.categories_over.formatted} over)
+                            </span>
+                        )}
                     </dd>
                 </div>
             </dl>

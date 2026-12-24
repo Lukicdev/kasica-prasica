@@ -134,6 +134,8 @@ test('the spreadsheet month matches the expected overview', function () {
             ->where('budget.spent.base_amount', SpreadsheetReference::SPENT)
             ->where('budget.left.base_amount', '-'.SpreadsheetReference::DIFFERENCE)
             ->where('budget.left.negative', true)
+            ->where('budget.categories_left.base_amount', SpreadsheetReference::CATEGORIES_LEFT)
+            ->where('budget.categories_over.base_amount', SpreadsheetReference::CATEGORIES_OVER)
             ->where('budget.percent', 107)
             ->where('summary.savings_rate', 3)
             ->where('expenses.rows', fn ($rows) => expenseRowsMatch($rows))
@@ -376,6 +378,9 @@ test('other months, refunds and archived categories stay in the right rows', fun
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('totals.spent.base_amount', '65.00')
+            ->where('budget.left.base_amount', '15.00')
+            ->where('budget.categories_left.base_amount', '30.00')
+            ->where('budget.categories_over.base_amount', '0.00')
             ->where('expenses.rows', function ($rows) {
                 $names = collect($rows)->pluck('name');
                 $groceries = collect($rows)->firstWhere('name', 'Groceries');

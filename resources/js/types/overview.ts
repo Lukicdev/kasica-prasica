@@ -40,6 +40,8 @@ export type OverviewBudget = {
     total: OverviewFigure;
     spent: OverviewFigure;
     left: OverviewFigure;
+    categories_left: OverviewFigure;
+    categories_over: OverviewFigure;
     percent: number | null;
 };
 
