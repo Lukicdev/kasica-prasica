@@ -823,3 +823,94 @@ test('categories average spending and budgets per month', function () {
                     && $groceries['status'] === 'over';
             }));
 });
+
+test('money map balances sources and uses with what is left over', function () {
+    $this->travelTo('2026-10-20');
+    $user = User::factory()->create();
+    $account = Account::factory()->create();
+    $salary = Category::query()->where('name', 'Salary')->firstOrFail();
+    $groceries = Category::query()->where('name', 'Groceries')->firstOrFail();
+    $medical = Category::factory()->create(['name' => 'Clinic', 'color' => 'rose']);
+
+    recordTransaction($account, $user, [
+        'type' => TransactionType::Income,
+        'category' => $salary,
+        'amount' => '900.00',
+        'booked_on' => '2026-10-20',
+    ]);
+
+    foreach ([[$groceries, '200.00', '2026-10-05'], [$groceries, '-50.00', '2026-10-06'], [null, '250.00', '2026-10-07'], [$medical, '-100.00', '2026-10-08'], [$groceries, '999.00', '2026-09-30']] as [$category, $amount, $date]) {
+        recordTransaction($account, $user, [
+            'category' => $category,
+            'amount' => $amount,
+            'booked_on' => $date,
+        ]);
+    }
+
+    Transaction::factory()->create([
+        'workspace_id' => $user->workspace_id,
+        'account_id' => $account->id,
+        'type' => TransactionType::Transfer,
+        'amount' => '999.00',
+        'account_amount' => '999.00',
+        'base_amount' => '999.00',
+        'booked_on' => '2026-10-04',
+    ]);
+
+    $rows = fn ($rows): array => collect($rows)
+        ->map(fn (array $row): array => [$row['kind'], $row['name'], $row['amount']['base_amount'], $row['share']])
+        ->all();
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => 'this_month']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('money_map.total.base_amount', '1000.00')
+            ->where('money_map.sources', fn ($sources): bool => $rows($sources) === [
+                ['income', 'Salary', '900.00', 90],
+                ['refund', 'Clinic refunds', '100.00', 10],
+            ])
+            ->where('money_map.uses', fn ($uses): bool => $rows($uses) === [
+                ['expense', 'Uncategorised', '250.00', 25],
+                ['expense', 'Groceries', '150.00', 15],
+                ['left_over', 'Left over', '600.00', 60],
+            ]));
+});
+
+test('money map covers overspending with a shortfall', function () {
+    $this->travelTo('2026-10-20');
+    $user = User::factory()->create();
+    $account = Account::factory()->create();
+
+    recordTransaction($account, $user, [
+        'type' => TransactionType::Income,
+        'category' => Category::query()->where('name', 'Salary')->firstOrFail(),
+        'amount' => '300.00',
+        'booked_on' => '2026-10-02',
+    ]);
+    recordTransaction($account, $user, [
+        'category' => Category::query()->where('name', 'Groceries')->firstOrFail(),
+        'amount' => '400.00',
+        'booked_on' => '2026-10-03',
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('insights.index', ['range' => 'this_month']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('money_map.total.base_amount', '400.00')
+            ->where('money_map.sources.0.name', 'Salary')
+            ->where('money_map.sources.1.kind', 'shortfall')
+            ->where('money_map.sources.1.amount.base_amount', '100.00')
+            ->has('money_map.uses', 1));
+});
+
+test('money map is empty without income or spending', function () {
+    $this->actingAs(User::factory()->create())
+        ->get(route('insights.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('money_map.total.base_amount', '0.00')
+            ->where('money_map.sources', [])
+            ->where('money_map.uses', []));
+});

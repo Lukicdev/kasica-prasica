@@ -21,7 +21,7 @@
 - **Recurring transactions**: Scheduled transactions automatically rolled forward into each new month.
 - **Categories & monthly budgets**: Income and expense categories with custom icons and colors, paired with monthly budgets carried forward from the previous month.
 - **Monthly overview**: Instant view of monthly income, spending, budget targets, savings rate, and daily balance flows.
-- **Insights & trends**: 12-month income vs. spending trends, month-over-month comparisons, and net worth evolution charts.
+- **Insights & trends**: 12-month income vs. spending trends, month-over-month comparisons, net worth evolution charts, and a money map that traces income into spending and what is left over.
 - **Multi-currency support**: Set a workspace base currency with per-user display currency preferences and daily automated exchange rates from Frankfurter.
 - **Built-in MCP server**: Model Context Protocol endpoint for AI assistants (like Claude or Cursor) to query budget status or record expenses and income directly.
 - **Passkey authentication**: Fast, biometric, passwordless login with WebAuthn passkeys in addition to traditional credentials.

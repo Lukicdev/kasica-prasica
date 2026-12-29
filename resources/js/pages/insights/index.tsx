@@ -19,6 +19,7 @@ import { CategorySpendingBars } from '@/components/category-spending-bars';
 import { IncomeBars } from '@/components/income-bars';
 import { InsightsPeriodBar } from '@/components/insights-period-bar';
 import { MoneyAmount } from '@/components/money-amount';
+import { MoneyMap } from '@/components/money-map';
 import {
     Card,
     CardContent,
@@ -39,6 +40,7 @@ import { cn } from '@/lib/utils';
 import { index as insights } from '@/routes/insights';
 import type {
     InsightsAverages,
+    InsightsMoneyMap,
     InsightsNetWorth,
     InsightsNetWorthPoint,
     InsightsPeriod,
@@ -47,11 +49,12 @@ import type {
 } from '@/types/insights';
 import type { OverviewFigure } from '@/types/overview';
 
-type InsightsTab = 'net-worth' | 'income-expenses';
+type InsightsTab = 'net-worth' | 'income-expenses' | 'money-map';
 
 const tabs: { value: InsightsTab; label: string }[] = [
     { value: 'net-worth', label: 'Net Worth' },
     { value: 'income-expenses', label: 'Income vs Expenses' },
+    { value: 'money-map', label: 'Money Map' },
 ];
 
 const chartConfig = {
@@ -76,11 +79,13 @@ export default function Insights({
     period,
     trends,
     averages,
+    money_map,
     net_worth,
 }: {
     period: InsightsPeriod;
     trends: InsightsTrends;
     averages: InsightsAverages;
+    money_map: InsightsMoneyMap;
     net_worth: InsightsNetWorth;
 }) {
     const [tab, setTab] = useState<InsightsTab>('net-worth');
@@ -208,6 +213,21 @@ export default function Insights({
                             className="gap-6 p-6"
                             data-test="average-income"
                         />
+                    </TabsContent>
+                    <TabsContent value="money-map">
+                        <IncomeExpensesSummary summary={trends.summary} />
+                        <Card data-test="money-map">
+                            <CardHeader>
+                                <CardTitle>Money map</CardTitle>
+                                <CardDescription>
+                                    Where money came from and where it went,{' '}
+                                    {period.label}.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                                <MoneyMap map={money_map} />
+                            </CardContent>
+                        </Card>
                     </TabsContent>
                 </Tabs>
             </div>

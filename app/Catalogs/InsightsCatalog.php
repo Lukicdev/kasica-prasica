@@ -44,6 +44,7 @@ class InsightsCatalog
         private AccountBalance $balances,
         private LoanSchedule $schedule,
         private CategorySpending $categorySpending,
+        private MoneyMap $moneyMap,
     ) {}
 
     /**
@@ -51,6 +52,7 @@ class InsightsCatalog
      *     period: array<string, mixed>,
      *     trends: array<string, mixed>,
      *     averages: array<string, mixed>,
+     *     money_map: array<string, mixed>,
      *     net_worth: array<string, mixed>
      * }
      */
@@ -63,6 +65,7 @@ class InsightsCatalog
             'period' => $period->toArray(),
             'trends' => $this->trends($workspace, $display, $period),
             'averages' => $this->averages($workspace, $display, $period),
+            'money_map' => $this->moneyMap->for($workspace, $display, $period),
             'net_worth' => $this->netWorth($workspace, $display, $period),
         ];
     }

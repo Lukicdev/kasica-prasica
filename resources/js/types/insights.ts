@@ -52,6 +52,21 @@ export type InsightsAverages = {
     income_people: InsightsIncomePersonRow[];
 };
 
+export type InsightsMoneyMapRow = {
+    key: string;
+    kind: 'income' | 'refund' | 'shortfall' | 'expense' | 'left_over';
+    name: string;
+    color: string | null;
+    amount: OverviewFigure;
+    share: number;
+};
+
+export type InsightsMoneyMap = {
+    total: OverviewFigure;
+    sources: InsightsMoneyMapRow[];
+    uses: InsightsMoneyMapRow[];
+};
+
 export type InsightsNetWorthPoint = {
     value: string;
     label: string;
