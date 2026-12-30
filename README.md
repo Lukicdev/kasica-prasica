@@ -62,6 +62,41 @@ composer dev
 
 The app is served at the URL configured in `APP_URL` (see `.env`, default: `http://kasica-prasica.test`).
 
+### Docker
+
+To develop without PHP or Node on your machine, use the Docker setup, which runs on [Laravel Sail](https://laravel.com/docs/sail). Create the environment file:
+
+```bash
+cp .env.example .env
+```
+
+In `.env`, set the port and matching URL:
+
+```ini
+APP_URL=http://localhost:8088
+APP_PORT=8088
+```
+
+Then install the Composer dependencies (Sail itself is one of them), start the container and set up the app:
+
+```bash
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/app" -w /app composer:2 \
+    composer install --ignore-platform-reqs --no-scripts
+
+./vendor/bin/sail up -d
+./vendor/bin/sail composer setup
+./vendor/bin/sail artisan db:seed
+```
+
+If port 5173 is taken on your machine, set `VITE_PORT` in `.env` too. The first start builds the image, which takes a few minutes. After that, start the container and the frontend bundler with:
+
+```bash
+./vendor/bin/sail up -d
+./vendor/bin/sail npm run dev
+```
+
+The app is served at `http://localhost:8088`. Run the other commands in this README through Sail too, for example `./vendor/bin/sail composer test` or `./vendor/bin/sail artisan schedule:work`. Stop the container with `./vendor/bin/sail down`; the SQLite database stays in `database/`.
+
 ### Exchange Rates
 
 Exchange rates are fetched from Frankfurter once a day. Run the scheduler locally to handle periodic updates:
