@@ -1,7 +1,9 @@
 <?php
 
+use App\Enums\TransactionType;
 use App\Mcp\Servers\KasicaServer;
 use App\Mcp\Tools\ListTransactionsTool;
+use App\Mcp\Tools\UpdateTransactionTool;
 use App\Models\Account;
 use App\Models\Category;
 use App\Models\Transaction;
@@ -30,7 +32,7 @@ function foreignTransaction(): Transaction
 test('the transaction tools require an authenticated member', function (string $tool) {
     KasicaServer::tool($tool, ['transaction_id' => 1])
         ->assertHasErrors(['Authentication required.']);
-})->with([ListTransactionsTool::class]);
+})->with([ListTransactionsTool::class, UpdateTransactionTool::class]);
 
 test('list_transactions lists the month with ids and leaves out other months and workspaces', function () {
     $user = User::factory()->create(['name' => 'Ada']);
@@ -104,4 +106,109 @@ test('list_transactions mentions repeats that are waiting', function () {
     KasicaServer::actingAs($user)
         ->tool(ListTransactionsTool::class)
         ->assertSee(['not listed or counted here: 1', '- None']);
+});
+
+test('update_transaction changes only the given fields', function () {
+    $user = User::factory()->create();
+    $partner = User::factory()->create();
+    $category = Category::factory()->create();
+    $transaction = Transaction::factory()->repeating()->create([
+        'account_id' => Account::factory()->create()->id,
+        'category_id' => $category->id,
+        'person_id' => $partner->id,
+        'note' => 'Pharmacy',
+    ]);
+
+    KasicaServer::actingAs($user)
+        ->tool(UpdateTransactionTool::class, [
+            'transaction_id' => $transaction->id,
+            'amount' => '25.50',
+        ])
+        ->assertOk();
+
+    $transaction->refresh();
+
+    expect((string) $transaction->amount)->toBe('25.50')
+        ->and((string) $transaction->account_amount)->toBe('25.50')
+        ->and($transaction->type)->toBe(TransactionType::Expense)
+        ->and($transaction->category_id)->toBe($category->id)
+        ->and($transaction->person_id)->toBe($partner->id)
+        ->and($transaction->booked_on->toDateString())->toBe('2026-10-02')
+        ->and($transaction->note)->toBe('Pharmacy')
+        ->and($transaction->repeats)->toBeTrue()
+        ->and($transaction->updated_by)->toBe($user->id);
+});
+
+test('update_transaction returns the new account, category, and person', function () {
+    $user = User::factory()->create();
+    $partner = User::factory()->create(['name' => 'Grace']);
+    $transaction = Transaction::factory()->create([
+        'account_id' => Account::factory()->create()->id,
+        'category_id' => Category::factory()->create()->id,
+        'person_id' => $user->id,
+        'note' => 'Wrong',
+    ]);
+    $account = Account::factory()->create(['name' => 'Card', 'opening_balance' => '100.00']);
+
+    KasicaServer::actingAs($user)
+        ->tool(UpdateTransactionTool::class, [
+            'transaction_id' => $transaction->id,
+            'account_id' => $account->id,
+            'category_id' => Category::factory()->create(['name' => 'Health'])->id,
+            'person_id' => $partner->id,
+            'booked_on' => '2026-10-05',
+            'note' => '',
+        ])
+        ->assertOk()
+        ->assertStructuredContent(fn ($content) => $content
+            ->where('account.name', 'Card')
+            ->where('balance.amount', '90.00')
+            ->where('category', 'Health')
+            ->where('person', 'Grace')
+            ->where('date', '2026-10-05')
+            ->where('note', null)
+            ->etc());
+});
+
+test('update_transaction keeps a refund a refund', function () {
+    $user = User::factory()->create();
+    $transaction = Transaction::factory()->create([
+        'account_id' => Account::factory()->create()->id,
+        'person_id' => $user->id,
+        'amount' => '-10.00',
+        'account_amount' => '-10.00',
+        'base_amount' => '-10.00',
+    ]);
+
+    KasicaServer::actingAs($user)
+        ->tool(UpdateTransactionTool::class, ['transaction_id' => $transaction->id, 'amount' => '15'])
+        ->assertOk();
+
+    expect((string) $transaction->refresh()->amount)->toBe('-15.00');
+});
+
+test('update_transaction rejects what it cannot change', function () {
+    $user = User::factory()->create();
+    $account = Account::factory()->create();
+    $row = ['account_id' => $account->id, 'person_id' => $user->id];
+    $expense = Transaction::factory()->create($row);
+    $adjustment = Transaction::factory()->create([...$row, 'type' => TransactionType::Adjustment]);
+    $foreign = foreignTransaction();
+
+    $cases = [
+        [['transaction_id' => $foreign->id, 'amount' => '99'], 'Choose a transaction from list_transactions.'],
+        [['transaction_id' => $adjustment->id, 'amount' => '99'], 'Transfers and balance adjustments can only be changed in the app.'],
+        [['transaction_id' => $expense->id], 'Give at least one field to change.'],
+        [['transaction_id' => $expense->id, 'amount' => '-99'], 'Enter an amount greater than zero.'],
+        [['transaction_id' => $expense->id, 'account_id' => $foreign->account_id], 'Choose an account.'],
+        [['transaction_id' => $expense->id, 'category_id' => Category::factory()->income()->create()->id], 'Choose a category of the same kind.'],
+    ];
+
+    foreach ($cases as [$arguments, $message]) {
+        KasicaServer::actingAs($user)
+            ->tool(UpdateTransactionTool::class, $arguments)
+            ->assertHasErrors([$message]);
+    }
+
+    expect(Transaction::query()->where('amount', '!=', '10.00')->count())->toBe(0);
 });
