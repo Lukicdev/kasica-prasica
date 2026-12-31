@@ -24,7 +24,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('list_transactions')]
 #[Title('List transactions')]
-#[Description('Lists one month of transactions in the authenticated member\'s workspace as text, newest first, with the ids that update_transaction takes. Covers income, expenses, refunds, transfers and balance adjustments. Can be narrowed by type, category, account, person, or text in the note. The total covers every matching transaction, not only the page shown. Uses the current month when month is omitted, so call it once per month to look further back.')]
+#[Description('Lists one month of transactions in the authenticated member\'s workspace as text, newest first, with the ids that update_transaction and delete_transaction take. Covers income, expenses, refunds, transfers and balance adjustments. Can be narrowed by type, category, account, person, or text in the note. The total covers every matching transaction, not only the page shown. Uses the current month when month is omitted, so call it once per month to look further back.')]
 #[IsReadOnly]
 #[IsOpenWorld(false)]
 class ListTransactionsTool extends Tool

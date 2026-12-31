@@ -2,6 +2,7 @@
 
 use App\Enums\TransactionType;
 use App\Mcp\Servers\KasicaServer;
+use App\Mcp\Tools\DeleteTransactionTool;
 use App\Mcp\Tools\ListTransactionsTool;
 use App\Mcp\Tools\UpdateTransactionTool;
 use App\Models\Account;
@@ -32,7 +33,7 @@ function foreignTransaction(): Transaction
 test('the transaction tools require an authenticated member', function (string $tool) {
     KasicaServer::tool($tool, ['transaction_id' => 1])
         ->assertHasErrors(['Authentication required.']);
-})->with([ListTransactionsTool::class, UpdateTransactionTool::class]);
+})->with([ListTransactionsTool::class, UpdateTransactionTool::class, DeleteTransactionTool::class]);
 
 test('list_transactions lists the month with ids and leaves out other months and workspaces', function () {
     $user = User::factory()->create(['name' => 'Ada']);
@@ -211,4 +212,33 @@ test('update_transaction rejects what it cannot change', function () {
     }
 
     expect(Transaction::query()->where('amount', '!=', '10.00')->count())->toBe(0);
+});
+
+test('delete_transaction deletes the transaction and returns the new balance', function () {
+    $user = User::factory()->create();
+    $transaction = Transaction::factory()->create([
+        'account_id' => Account::factory()->create(['name' => 'Household cash', 'opening_balance' => '100.00'])->id,
+        'person_id' => $user->id,
+    ]);
+
+    KasicaServer::actingAs($user)
+        ->tool(DeleteTransactionTool::class, ['transaction_id' => $transaction->id])
+        ->assertOk()
+        ->assertSee([
+            "Deleted: Expense 10.00 RSD on 2026-10-02 (id {$transaction->id}).",
+            'Household cash is now 100.00 RSD.',
+        ]);
+
+    expect(Transaction::query()->count())->toBe(0);
+});
+
+test('delete_transaction cannot reach another workspace', function () {
+    $user = User::factory()->create();
+    $foreign = foreignTransaction();
+
+    KasicaServer::actingAs($user)
+        ->tool(DeleteTransactionTool::class, ['transaction_id' => $foreign->id])
+        ->assertHasErrors(['Choose a transaction from list_transactions.']);
+
+    expect(Transaction::query()->count())->toBe(1);
 });

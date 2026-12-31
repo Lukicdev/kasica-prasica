@@ -123,6 +123,7 @@ Kasica Prasica includes a built-in MCP server exposed at `/mcp` (authenticated v
 - `create_expense`: Records an expense with an account and expense category. The date, note, currency, person and monthly repeat are optional, and the date defaults to today.
 - `create_income`: Records income with an account and income category, with the same optional fields.
 - `update_transaction`: Changes the given fields of an income or expense.
+- `delete_transaction`: Permanently deletes a transaction.
 
 ## Code Quality & Testing
 
