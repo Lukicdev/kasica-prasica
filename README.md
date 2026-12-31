@@ -119,8 +119,8 @@ Kasica Prasica includes a built-in MCP server exposed at `/mcp` (authenticated v
 
 - `get_overview`: Returns a text summary of a month: income, spending, category budget performance, savings rate, current balance, and balance change.
 - `list_accounts_and_categories`: Lists active accounts, categories and people with their IDs, plus the enabled currencies, so an assistant can match the names you use.
-- `create_expense`: Records an expense transaction for today with specified account and expense category.
-- `create_income`: Records an income transaction for today with specified account and income category.
+- `create_expense`: Records an expense with an account and expense category. The date, note, currency, person and monthly repeat are optional, and the date defaults to today.
+- `create_income`: Records income with an account and income category, with the same optional fields.
 
 ## Code Quality & Testing
 

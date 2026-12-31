@@ -8,6 +8,8 @@ use App\Models\Category;
 use App\Models\User;
 use App\Money\Decimal;
 use App\Money\MoneyConverter;
+use App\Rules\EnabledCurrency;
+use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -15,6 +17,22 @@ use Illuminate\Validation\ValidationException;
  */
 trait ReadsTransactionInput
 {
+    /**
+     * Fields that may be left out. Null means the same as leaving one out.
+     *
+     * @return array<string, list<ValidationRule|string>>
+     */
+    protected function optionalRules(User $user): array
+    {
+        return [
+            'booked_on' => ['nullable', 'date_format:Y-m-d'],
+            'note' => ['nullable', 'string', 'max:1000'],
+            'currency' => ['nullable', 'string', 'size:3', new EnabledCurrency($user)],
+            'person_id' => ['nullable', 'integer'],
+            'recurring' => ['nullable', 'boolean'],
+        ];
+    }
+
     /**
      * @return array<string, string>
      */
@@ -27,7 +45,27 @@ trait ReadsTransactionInput
             'account_id.integer' => 'Choose an account.',
             'category_id.required' => 'Choose a category.',
             'category_id.integer' => 'Choose a category.',
+            'person_id.integer' => 'Choose a person.',
+            'booked_on.date_format' => 'Enter a date as YYYY-MM-DD.',
+            'currency.size' => 'Choose an enabled currency.',
+            'note.max' => 'Keep the note under 1000 characters.',
         ];
+    }
+
+    /**
+     * The validated fields that carry a value. An empty note is kept, because
+     * it clears the note.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    protected function given(array $validated): array
+    {
+        return array_filter(
+            $validated,
+            fn (mixed $value, string $key): bool => $value !== null && ($value !== '' || $key === 'note'),
+            ARRAY_FILTER_USE_BOTH,
+        );
     }
 
     protected function positiveAmount(mixed $value, TransactionType $type): string
@@ -71,5 +109,16 @@ trait ReadsTransactionInput
         }
 
         return $category;
+    }
+
+    protected function findPerson(User $user, mixed $id): User
+    {
+        $person = User::query()->whereBelongsTo($user->workspace)->whereKey($id)->first();
+
+        if (! $person instanceof User) {
+            throw ValidationException::withMessages(['person_id' => 'Choose a person.']);
+        }
+
+        return $person;
     }
 }

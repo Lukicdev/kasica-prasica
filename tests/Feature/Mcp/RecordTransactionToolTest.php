@@ -137,42 +137,89 @@ test('create_income records income for today on the account', function () {
         ->and($transaction->repeats)->toBeFalse();
 });
 
-test('a submitted date, person, note, or refund is ignored', function () {
+test('create_expense takes a date, note, currency, person, and monthly repeat', function () {
     $this->travelTo('2026-10-20');
     $user = User::factory()->create();
+    $partner = User::factory()->create();
     $account = Account::factory()->create();
     $category = Category::factory()->create();
-    $other = User::factory()->create([
-        'workspace_id' => Workspace::factory()->create()->id,
-    ]);
 
     KasicaServer::actingAs($user)
         ->tool(CreateExpenseTool::class, [
             'amount' => '10',
             'account_id' => $account->id,
             'category_id' => $category->id,
-            'type' => 'income',
-            'currency' => 'EUR',
-            'booked_on' => '2020-01-01',
-            'person_id' => $other->id,
-            'note' => 'Ignored',
-            'refund' => true,
+            'booked_on' => '2026-10-19',
+            'note' => ' Pharmacy ',
+            'currency' => 'eur',
+            'person_id' => $partner->id,
             'recurring' => true,
         ])
         ->assertOk();
 
-    $transaction = Transaction::query()->first();
+    $transaction = Transaction::query()->firstOrFail();
 
-    expect($transaction)->not->toBeNull()
-        ->and($transaction->type)->toBe(TransactionType::Expense)
-        ->and(Decimal::of((string) $transaction->amount)->toString(2))->toBe('10.00')
-        ->and($transaction->currency)->toBe('RSD')
-        ->and($transaction->booked_on->toDateString())->toBe('2026-10-20')
-        ->and($transaction->person_id)->toBe($user->id)
-        ->and($transaction->note)->toBeNull()
-        ->and($transaction->repeats)->toBeFalse()
-        ->and($transaction->isRefund())->toBeFalse();
+    expect($transaction->booked_on->toDateString())->toBe('2026-10-19')
+        ->and($transaction->note)->toBe('Pharmacy')
+        ->and($transaction->currency)->toBe('EUR')
+        ->and((float) $transaction->account_amount)->toBeGreaterThan(10.0)
+        ->and($transaction->person_id)->toBe($partner->id)
+        ->and($transaction->created_by)->toBe($user->id)
+        ->and($transaction->repeats)->toBeTrue();
 });
+
+test('empty optional fields fall back to the defaults, and type and refund are ignored', function (mixed $empty) {
+    $this->travelTo('2026-10-20');
+    $user = User::factory()->create();
+    $account = Account::factory()->create();
+    $category = Category::factory()->create();
+
+    KasicaServer::actingAs($user)
+        ->tool(CreateExpenseTool::class, [
+            'amount' => '10',
+            'account_id' => $account->id,
+            'category_id' => $category->id,
+            'booked_on' => $empty,
+            'note' => $empty,
+            'currency' => $empty,
+            'person_id' => $empty,
+            'recurring' => $empty,
+            'type' => 'income',
+            'refund' => true,
+        ])
+        ->assertOk();
+
+    $transaction = Transaction::query()->firstOrFail();
+
+    expect($transaction->type)->toBe(TransactionType::Expense)
+        ->and($transaction->isRefund())->toBeFalse()
+        ->and($transaction->booked_on->toDateString())->toBe('2026-10-20')
+        ->and($transaction->note)->toBeNull()
+        ->and($transaction->currency)->toBe('RSD')
+        ->and($transaction->person_id)->toBe($user->id)
+        ->and($transaction->repeats)->toBeFalse();
+})->with(['null' => [null], 'empty string' => ['']]);
+
+test('create_expense rejects a bad date, currency, or person', function (string $field, mixed $value, string $message) {
+    $user = User::factory()->create();
+
+    KasicaServer::actingAs($user)
+        ->tool(CreateExpenseTool::class, [
+            'amount' => '10',
+            'account_id' => Account::factory()->create()->id,
+            'category_id' => Category::factory()->create()->id,
+            $field => $value instanceof Closure ? $value() : $value,
+        ])
+        ->assertHasErrors([$message]);
+
+    expect(Transaction::query()->count())->toBe(0);
+})->with([
+    'date' => ['booked_on', 'yesterday', 'Enter a date as YYYY-MM-DD.'],
+    'currency' => ['currency', 'XYZ', 'Choose an enabled currency.'],
+    'person' => ['person_id', fn () => fn (): int => User::factory()->create([
+        'workspace_id' => Workspace::factory()->create()->id,
+    ])->id, 'Choose a person.'],
+]);
 
 test('create_expense rejects a category of the wrong kind and an account outside the workspace', function () {
     $user = User::factory()->create();
