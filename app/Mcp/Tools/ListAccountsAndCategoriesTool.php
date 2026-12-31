@@ -20,7 +20,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('list_accounts_and_categories')]
 #[Title('List accounts and categories')]
-#[Description('Lists the accounts and categories that can be used for a new transaction, as text with their ids. Use it to turn an account or category name into the id that create_expense and create_income take.')]
+#[Description('Lists the accounts and categories that can be used for a new transaction, the people in the household, as text with their ids, and the enabled currencies. Use it to turn a name into the id that the transaction tools take.')]
 #[IsReadOnly]
 #[IsOpenWorld(false)]
 class ListAccountsAndCategoriesTool extends Tool
@@ -64,6 +64,19 @@ class ListAccountsAndCategoriesTool extends Tool
                 ->map(fn (Category $category): string => "{$category->choiceLabel()} (id {$category->id})")
                 ->all()));
         }
+
+        $people = User::query()
+            ->whereBelongsTo($user->workspace)
+            ->orderBy('name')
+            ->orderBy('id')
+            ->get(['id', 'name']);
+
+        $sections[] = $this->section('People', array_values($people->map(
+            fn (User $person): string => "{$person->name} (id {$person->id})".($person->is($user) ? ', signed in' : ''),
+        )->all()));
+        $sections[] = $this->section('Currencies', array_values(
+            $user->workspace->currencies()->orderBy('code')->pluck('code')->all(),
+        ));
 
         return Response::text(implode("\n\n", $sections));
     }

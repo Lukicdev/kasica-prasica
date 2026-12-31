@@ -38,6 +38,10 @@ test('list_accounts_and_categories gives the ids of active accounts and categori
             "- Corner shop (id {$expense->id})",
             'Income categories:',
             "- Side job: Weekends (id {$income->id})",
+            'People:',
+            "- {$user->name} (id {$user->id}), signed in",
+            'Currencies:',
+            '- RSD',
         ]);
 
     KasicaServer::actingAs($user)
@@ -64,9 +68,11 @@ test('list_accounts_and_categories leaves out archived records and other workspa
     Account::factory()->create(['name' => 'Foreign wallet', 'workspace_id' => $other->id]);
     Category::factory()->create(['name' => 'Foreign category', 'workspace_id' => $other->id]);
 
+    User::factory()->create(['name' => 'Foreign person', 'workspace_id' => $other->id]);
+
     KasicaServer::actingAs($user)
         ->tool(ListAccountsAndCategoriesTool::class)
         ->assertOk()
         ->assertSee("Accounts:\n- None")
-        ->assertDontSee(['Old wallet', 'Old category', 'Foreign wallet', 'Foreign category']);
+        ->assertDontSee(['Old wallet', 'Old category', 'Foreign wallet', 'Foreign category', 'Foreign person']);
 });
