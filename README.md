@@ -125,6 +125,19 @@ Kasica Prasica includes a built-in MCP server exposed at `/mcp` (authenticated v
 - `update_transaction`: Changes the given fields of an income or expense.
 - `delete_transaction`: Permanently deletes a transaction.
 
+## Deployment
+
+Every push to `main` runs the checks in GitHub Actions and, when they pass, deploys to production with `deploy.sh`. The script backs up the production database, syncs the files, runs migrations and checks that the login page loads. To deploy again without a new commit, use **Run workflow** on the **tests** workflow in the Actions tab.
+
+The job needs two secrets in the `production` environment: `DEPLOY_ENV`, a copy of the local `.env.deploy` file described at the top of `deploy.sh`, and `DEPLOY_SSH_KEY`, a private SSH key used only for deploys.
+
+If GitHub Actions is unavailable, deploy a pushed `main` by hand. Do not do this while a workflow run is deploying:
+
+```bash
+./deploy.sh --dry-run
+./deploy.sh
+```
+
 ## Code Quality & Testing
 
 Run the full test and lint suite:
