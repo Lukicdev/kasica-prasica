@@ -13,7 +13,7 @@ use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Validation and lookups shared by the tools that record transactions.
+ * Validation and lookups shared by the tools that write or filter transactions.
  */
 trait ReadsTransactionInput
 {
